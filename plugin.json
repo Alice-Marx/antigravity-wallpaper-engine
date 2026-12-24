@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-wallpaper-engine",
+  "displayName": "Wallpaper Engine",
+  "version": "1.0.0",
+  "description": "Bring Steam Wallpaper Engine and local image/video/SVG wallpapers into Antigravity with a visual wallpaper studio, FFmpeg animated WebP conversion, and adaptive theme palettes.",
+  "author": {
+    "name": "Alice-Marx",
+    "url": "https://github.com/Alice-Marx"
+  },
+  "homepage": "https://github.com/Alice-Marx/antigravity-wallpaper-engine",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Alice-Marx/antigravity-wallpaper-engine"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Wallpaper Engine Studio to browse and apply wallpapers",
+    "Scan my Steam Wallpaper Engine library and set a dark animated wallpaper",
+    "Lower the chat wallpaper opacity to 0.25 and switch to the next favorite"
+  ]
+}

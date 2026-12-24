@@ -1,0 +1,23 @@
+{
+  "name": "antigravity-wallpaper-engine",
+  "version": "1.0.0",
+  "description": "Wallpaper Engine plugin for Google Antigravity — browse Steam Workshop & local wallpapers, auto-convert videos/GIFs to animated WebP, extract adaptive themes, and manage Home/Chat wallpapers in a visual studio.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "install-plugin": "node scripts/install.mjs",
+    "dev": "npm run build && npm run install-plugin"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Antigravity Wallpaper Engine</title>
+    <style>/*__INLINE_CSS__*/</style>
+  </head>
+  <body>
+    <div id="root">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" />
+              <path d="M21 15l-5-5L5 21" />
+            </svg>
+          </div>
+          <div>
+            <h1>Wallpaper Engine</h1>
+            <p class="subtitle" id="status-subtitle">Loading wallpaper library…</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-next" class="btn btn-secondary" title="Next wallpaper">Next</button>
+          <button id="btn-random" class="btn btn-secondary" title="Random wallpaper">Shuffle</button>
+          <button id="btn-rescan" class="btn btn-secondary" title="Rescan folders">Rescan</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="browse" role="tab">Wallpapers</button>
+        <button class="tab" data-tab="appearance" role="tab">Appearance &amp; Video</button>
+        <button class="tab" data-tab="library" role="tab">Sources &amp; Presets</button>
+      </nav>
+
+      <!-- Active Status Banner -->
+      <section class="active-bar" id="active-bar">
+        <div class="active-slots">
+          <div class="slot-pill">
+            <span class="slot-label">Mode</span>
+            <div class="segmented" id="mode-switch">
+              <button data-mode="dark" class="active">Dark</button>
+              <button data-mode="light">Light</button>
+            </div>
+          </div>
+          <div class="slot-pill">
+            <span class="slot-label">Apply To</span>
+            <div class="segmented" id="surface-switch">
+              <button data-surface="both" class="active">Both</button>
+              <button data-surface="home">Home</button>
+              <button data-surface="chat">Chat</button>
+            </div>
+          </div>
+          <div class="slot-summary" id="slot-summary"></div>
+        </div>
+        <button id="btn-clear" class="btn btn-ghost btn-sm">Clear</button>
+      </section>
+
+      <!-- TAB 1: BROWSE -->
+      <main id="tab-browse" class="tab-panel active">
+        <div class="filters">
+          <input id="search-input" type="search" placeholder="Search wallpapers, tags, workshop ID…" />
+          <div class="filter-chips" id="source-chips">
+            <button class="chip active" data-source="all">All</button>
+            <button class="chip" data-source="steam">Steam</button>
+            <button class="chip" data-source="local">Local</button>
+            <button class="chip" data-source="builtin">Built-in</button>
+            <button class="chip" data-source="favorites">★ Favorites</button>
+          </div>
+          <select id="kind-filter" aria-label="Filter by type">
+            <option value="all">All types</option>
+            <option value="video">Video</option>
+            <option value="scene">Scene</option>
+            <option value="gif">GIF</option>
+            <option value="image">Image</option>
+            <option value="svg">Animated SVG</option>
+          </select>
+        </div>
+
+        <div id="wallpaper-grid" class="grid"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <p>No wallpapers matched this filter.</p>
+          <p class="muted">Add a local folder in <strong>Sources &amp; Presets</strong> or install Steam Wallpaper Engine items.</p>
+        </div>
+
+        <div class="pagination" id="pagination">
+          <button id="btn-prev-page" class="btn btn-secondary btn-sm">Previous</button>
+          <span id="page-info" class="muted">Page 1 / 1</span>
+          <button id="btn-next-page" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+      </main>
+
+      <!-- TAB 2: APPEARANCE & VIDEO -->
+      <section id="tab-appearance" class="tab-panel">
+        <div class="settings-grid">
+          <div class="card">
+            <h3>Surface Opacity &amp; Rendering</h3>
+            <div class="control-row">
+              <label for="home-opacity">Home Opacity <span id="home-opacity-val">94%</span></label>
+              <input id="home-opacity" type="range" min="10" max="100" value="94" />
+            </div>
+            <div class="control-row">
+              <label for="chat-opacity">Chat Opacity <span id="chat-opacity-val">24%</span></label>
+              <input id="chat-opacity" type="range" min="5" max="100" value="24" />
+            </div>
+            <div class="control-row inline">
+              <label for="rendering-select">Image Rendering</label>
+              <select id="rendering-select">
+                <option value="auto">Smooth (Auto)</option>
+                <option value="pixelated">Pixel Art (Pixelated)</option>
+              </select>
+            </div>
+            <div class="control-row inline">
+              <label for="overlay-select">Chat Column Accent Overlay</label>
+              <select id="overlay-select">
+                <option value="none">None</option>
+                <option value="aurora">Aurora Edge Glow</option>
+                <option value="stars">Starfield Frame</option>
+                <option value="sakura">Sakura Soft Edge</option>
+                <option value="cyber">Cyber Neon Rails</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label for="overlay-opacity">Overlay Opacity <span id="overlay-opacity-val">22%</span></label>
+              <input id="overlay-opacity" type="range" min="5" max="80" value="22" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Adaptive Palette</h3>
+            <div class="control-row inline">
+              <label for="adaptive-toggle">Extract UI colors from wallpaper</label>
+              <input id="adaptive-toggle" type="checkbox" checked />
+            </div>
+            <div class="control-row inline">
+              <label for="accent-color">Custom Accent Color</label>
+              <div class="color-picker-wrap">
+                <input id="accent-color" type="color" value="#38bdf8" />
+                <button id="btn-reset-accent" class="btn btn-ghost btn-sm">Auto</button>
+              </div>
+            </div>
+            <p class="hint">
+              Changes update the <strong>Wallpaper Engine</strong> theme preset automatically. Select it once in
+              <em>Settings → Appearance → Preset</em>.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>Video &amp; GIF → Animated WebP</h3>
+            <div class="control-row inline">
+              <label for="animated-toggle">Convert video/GIF to looping animated WebP</label>
+              <input id="animated-toggle" type="checkbox" checked />
+            </div>
+            <div class="control-row">
+              <label for="video-duration">Loop Duration <span id="video-duration-val">5s</span></label>
+              <input id="video-duration" type="range" min="2" max="10" step="1" value="5" />
+            </div>
+            <div class="control-row">
+              <label for="video-fps">Frame Rate <span id="video-fps-val">12 fps</span></label>
+              <input id="video-fps" type="range" min="6" max="20" step="1" value="12" />
+            </div>
+            <div class="control-row">
+              <label for="video-width">Max Width <span id="video-width-val">960 px</span></label>
+              <input id="video-width" type="range" min="512" max="1440" step="64" value="960" />
+            </div>
+            <div class="control-row">
+              <label for="video-start">Clip Start Offset <span id="video-start-val">0s</span></label>
+              <input id="video-start" type="range" min="0" max="30" step="1" value="0" />
+            </div>
+            <p class="hint" id="ffmpeg-hint">FFmpeg status checking…</p>
+          </div>
+        </div>
+
+        <div class="save-bar">
+          <button id="btn-save-appearance" class="btn btn-primary">Save &amp; Hot-Reload Theme</button>
+        </div>
+      </section>
+
+      <!-- TAB 3: SOURCES & PRESETS -->
+      <section id="tab-library" class="tab-panel">
+        <div class="settings-grid">
+          <div class="card">
+            <h3>Detected Steam Wallpaper Engine Paths</h3>
+            <ul id="steam-dirs-list" class="path-list"></ul>
+            <p class="hint">
+              Automatically scans <code>libraryfolders.vdf</code> for Steam Workshop ID <code>431960</code> and default projects.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>Custom Local Wallpaper Folders</h3>
+            <div class="inline-form">
+              <input id="folder-input" type="text" placeholder="e.g. D:\Wallpapers or C:\Users\...\Pictures" />
+              <button id="btn-add-folder" class="btn btn-primary btn-sm">Add Folder</button>
+            </div>
+            <ul id="custom-folders-list" class="path-list"></ul>
+          </div>
+
+          <div class="card">
+            <h3>Saved Theme Presets</h3>
+            <p class="hint">Snapshot your active wallpaper + palette as a standalone selectable Antigravity theme preset.</p>
+            <div class="inline-form">
+              <input id="preset-name-input" type="text" placeholder="Preset name (e.g. Midnight Cyber)" />
+              <button id="btn-save-preset" class="btn btn-primary btn-sm">Save Current</button>
+            </div>
+            <ul id="presets-list" class="path-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module">/*__INLINE_JS__*/</script>
+  </body>
+</html>
