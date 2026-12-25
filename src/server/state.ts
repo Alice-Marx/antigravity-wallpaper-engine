@@ -10,7 +10,8 @@ import type {
 
 export function defaultFilters(isChat: boolean): SurfaceFilters {
   return {
-    blur: isChat ? 0 : 0,
+    fitMode: 'cover',
+    blur: 0,
     brightness: isChat ? -0.05 : 0,
     saturation: 1,
     vignette: false,
@@ -73,8 +74,8 @@ export function createDefaultState(): AppState {
       enableAnimated: true,
       durationSec: 5,
       fps: 12,
-      maxWidth: 960,
-      quality: 72,
+      maxWidth: 1280,
+      quality: 74,
       startSec: 0,
       crossfadeLoop: true,
       extractScenePkg: true,

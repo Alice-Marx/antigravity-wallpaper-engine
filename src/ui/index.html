@@ -166,6 +166,14 @@
           <!-- Home Surface Filters -->
           <div class="card">
             <h3 data-i18n="cardHomeFilters">Home Surface Filters</h3>
+            <div class="control-row inline">
+              <label for="home-fit" data-i18n="fitMode">Framing / Scale</label>
+              <select id="home-fit">
+                <option value="cover" data-i18n="fitCover">Cover (Fill)</option>
+                <option value="contain-blur" data-i18n="fitContainBlur">Full Frame + Soft Blur</option>
+                <option value="fit-center" data-i18n="fitCenter">Scaled Center (Anti-Zoom)</option>
+              </select>
+            </div>
             <div class="control-row">
               <label for="home-opacity"><span data-i18n="opacity">Opacity</span> <span id="home-opacity-val">94%</span></label>
               <input id="home-opacity" type="range" min="10" max="100" value="94" />
@@ -200,6 +208,14 @@
             <div class="card-header-row">
               <h3 data-i18n="cardChatFilters">Chat Surface Filters</h3>
               <button id="btn-chat-readable" class="btn btn-ghost btn-sm" data-i18n="presetReadable">Readable Glass</button>
+            </div>
+            <div class="control-row inline">
+              <label for="chat-fit" data-i18n="fitMode">Framing / Scale</label>
+              <select id="chat-fit">
+                <option value="cover" data-i18n="fitCover">Cover (Fill)</option>
+                <option value="contain-blur" data-i18n="fitContainBlur">Full Frame + Soft Blur</option>
+                <option value="fit-center" data-i18n="fitCenter">Scaled Center (Anti-Zoom)</option>
+              </select>
             </div>
             <div class="control-row">
               <label for="chat-opacity"><span data-i18n="opacity">Opacity</span> <span id="chat-opacity-val">26%</span></label>

@@ -26,6 +26,7 @@ interface StudioWallpaper {
 }
 
 interface SurfaceFilters {
+  fitMode?: 'cover' | 'contain-blur' | 'fit-center';
   blur: number;
   brightness: number;
   saturation: number;
@@ -200,6 +201,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     cardHomeFilters: '首页（Home）视觉后期',
     cardChatFilters: '聊天区（Chat）视觉后期',
     presetReadable: '一键护眼毛玻璃',
+    fitMode: '画面适配比例',
+    fitCover: '铺满裁剪（默认）',
+    fitContainBlur: '完整画面 + 柔光模糊衬底（防裁切）',
+    fitCenter: '居中缩放留边（防过度放大）',
     opacity: '背景透明度',
     blur: '毛玻璃高斯模糊',
     brightness: '暗化 / 提亮',
@@ -312,6 +317,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     cardHomeFilters: 'Home Surface Filters',
     cardChatFilters: 'Chat Surface Filters',
     presetReadable: 'Readable Glass',
+    fitMode: 'Framing / Scale',
+    fitCover: 'Cover (Fill)',
+    fitContainBlur: 'Full Frame + Soft Blur',
+    fitCenter: 'Scaled Center (Anti-Zoom)',
     opacity: 'Opacity',
     blur: 'Frosted Blur',
     brightness: 'Dim / Brightness',
@@ -673,6 +682,7 @@ function renderSettings(): void {
   $('overlay-opacity-val').textContent = `${ovPct}%`;
 
   // Home filters
+  ($('home-fit') as HTMLSelectElement).value = ms.home.filters?.fitMode ?? 'cover';
   const homePct = Math.round(ms.home.opacity * 100);
   ($('home-opacity') as HTMLInputElement).value = String(homePct);
   $('home-opacity-val').textContent = `${homePct}%`;
@@ -688,6 +698,7 @@ function renderSettings(): void {
   ($('rendering-select') as HTMLSelectElement).value = ms.home.rendering;
 
   // Chat filters
+  ($('chat-fit') as HTMLSelectElement).value = ms.chat.filters?.fitMode ?? 'cover';
   const chatPct = Math.round(ms.chat.opacity * 100);
   ($('chat-opacity') as HTMLInputElement).value = String(chatPct);
   $('chat-opacity-val').textContent = `${chatPct}%`;
@@ -1159,6 +1170,8 @@ function bindEvents(): void {
       glassOpacity: Number(($('glass-opacity') as HTMLInputElement).value) / 100,
       homeOpacity: Number(($('home-opacity') as HTMLInputElement).value) / 100,
       chatOpacity: Number(($('chat-opacity') as HTMLInputElement).value) / 100,
+      homeFitMode: ($('home-fit') as HTMLSelectElement).value,
+      chatFitMode: ($('chat-fit') as HTMLSelectElement).value,
       homeBlur: Number(($('home-blur') as HTMLInputElement).value),
       chatBlur: Number(($('chat-blur') as HTMLInputElement).value),
       homeBrightness: Number(($('home-bright') as HTMLInputElement).value) / 100,

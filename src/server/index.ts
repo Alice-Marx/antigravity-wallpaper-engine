@@ -244,6 +244,7 @@ function buildStudioPayload(opts: {
 
 function filtersEqual(a: SurfaceFilters, b: SurfaceFilters): boolean {
   return (
+    a.fitMode === b.fitMode &&
     Math.abs(a.blur - b.blur) < 0.05 &&
     Math.abs(a.brightness - b.brightness) < 0.005 &&
     Math.abs(a.saturation - b.saturation) < 0.01 &&
@@ -472,7 +473,7 @@ const rotator = new AutoRotator(stateStore, (cfg) => {
 
 const server = new McpServer({
   name: 'antigravity-wallpaper-engine',
-  version: '2.0.1',
+  version: '2.1.0',
 });
 
 // UI Resource for MCP App
@@ -682,6 +683,8 @@ server.registerTool(
       mode: z.enum(['dark', 'light']).default('dark'),
       homeOpacity: z.number().min(0.05).max(1).optional(),
       chatOpacity: z.number().min(0.05).max(1).optional(),
+      homeFitMode: z.enum(['cover', 'contain-blur', 'fit-center']).optional(),
+      chatFitMode: z.enum(['cover', 'contain-blur', 'fit-center']).optional(),
       homeBlur: z.number().min(0).max(20).optional(),
       chatBlur: z.number().min(0).max(20).optional(),
       homeBrightness: z.number().min(-0.45).max(0.25).optional(),
@@ -729,6 +732,15 @@ server.registerTool(
 
     if (args.homeOpacity !== undefined) modeState.home.opacity = args.homeOpacity;
     if (args.chatOpacity !== undefined) modeState.chat.opacity = args.chatOpacity;
+
+    if (args.homeFitMode !== undefined && args.homeFitMode !== modeState.home.filters.fitMode) {
+      modeState.home.filters.fitMode = args.homeFitMode;
+      homeNeedsRebake = true;
+    }
+    if (args.chatFitMode !== undefined && args.chatFitMode !== modeState.chat.filters.fitMode) {
+      modeState.chat.filters.fitMode = args.chatFitMode;
+      chatNeedsRebake = true;
+    }
 
     if (args.homeBlur !== undefined && args.homeBlur !== modeState.home.filters.blur) {
       modeState.home.filters.blur = args.homeBlur;

@@ -43,7 +43,11 @@ export interface WallpaperItem {
   workshopId?: string;
 }
 
+export type FitMode = 'cover' | 'contain-blur' | 'fit-center';
+
 export interface SurfaceFilters {
+  /** How the wallpaper is framed inside Antigravity's object-cover container */
+  fitMode: FitMode;
   /** Gaussian blur sigma: 0 (sharp) to 20 (strong frosted glass) */
   blur: number;
   /** Brightness adjustment: -0.45 (dimmer) to +0.25 (brighter) */

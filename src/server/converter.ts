@@ -100,8 +100,33 @@ function buildVisualFilterOps(filters?: SurfaceFilters): string[] {
   return ops;
 }
 
-function hasActiveFilters(filters?: SurfaceFilters): boolean {
-  return buildVisualFilterOps(filters).length > 0;
+function buildFramingFilterComplex(
+  inputLabel: string,
+  targetW: number,
+  targetH: number,
+  fitMode: SurfaceFilters['fitMode'],
+  postOps: string[],
+  outLabel: string,
+): string {
+  const postSuffix = postOps.length > 0 ? `,${postOps.join(',')}` : '';
+  if (fitMode === 'contain-blur') {
+    // Full image centered without cropping, padded with heavily blurred & dimmed backdrop of same image
+    return (
+      `[${inputLabel}]split=2[_bg][_fg];` +
+      `[_bg]scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH},gblur=sigma=28,eq=brightness=-0.22:saturation=0.85[_bg2];` +
+      `[_fg]scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease:flags=lanczos[_fg2];` +
+      `[_bg2][_fg2]overlay=(W-w)/2:(H-h)/2${postSuffix}[${outLabel}]`
+    );
+  }
+  // fit-center: keep full artwork scaled at ~76% inside a clean 16:10 canvas with soft dark backdrop so object-cover never zooms in excessively
+  const innerW = Math.round(targetW * 0.78);
+  const innerH = Math.round(targetH * 0.78);
+  return (
+    `[${inputLabel}]split=2[_bg][_fg];` +
+    `[_bg]scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH},gblur=sigma=36,eq=brightness=-0.35:saturation=0.7[_bg2];` +
+    `[_fg]scale=${innerW}:${innerH}:force_original_aspect_ratio=decrease:flags=lanczos[_fg2];` +
+    `[_bg2][_fg2]overlay=(W-w)/2:(H-h)/2${postSuffix}[${outLabel}]`
+  );
 }
 
 export function prepareWallpaperAsset(
@@ -157,7 +182,8 @@ export function prepareWallpaperAsset(
 
   const ext = path.extname(sourcePath).toLowerCase();
   const filterOps = buildVisualFilterOps(filters);
-  const filtersActive = filterOps.length > 0;
+  const fitMode = filters?.fitMode ?? 'cover';
+  const filtersActive = filterOps.length > 0 || fitMode !== 'cover';
 
   // 1. SVG path (keep vector SVG when no raster filters are applied)
   if (ext === '.svg' && !filtersActive) {
@@ -205,9 +231,13 @@ export function prepareWallpaperAsset(
         ...filterOps,
       ].join(',');
 
+      const targetH = Math.max(320, Math.round((t.width * 9) / 16 / 2) * 2);
+      const useFraming = fitMode !== 'cover';
+
       const fadeDur = 0.6;
       const canCrossfade =
         isVideo &&
+        !useFraming &&
         videoOptions.crossfadeLoop &&
         t.duration >= 2.2 &&
         (totalDur === 0 || totalDur >= videoOptions.startSec + t.duration + fadeDur + 0.2);
@@ -215,7 +245,35 @@ export function prepareWallpaperAsset(
       let converted = false;
       let usedCrossfade = false;
 
-      if (canCrossfade) {
+      if (useFraming) {
+        try {
+          const frArgs: string[] = ['-y'];
+          if (isVideo && videoOptions.startSec > 0) {
+            frArgs.push('-ss', String(videoOptions.startSec));
+          }
+          const fc =
+            `[0:v]fps=${t.fps}[_fps];` +
+            buildFramingFilterComplex('_fps', t.width, targetH, fitMode, filterOps, 'out');
+          frArgs.push(
+            '-i', sourcePath,
+            '-t', String(t.duration),
+            '-filter_complex', fc,
+            '-map', '[out]',
+            '-c:v', 'libwebp',
+            '-lossless', '0',
+            '-compression_level', '4',
+            '-q:v', String(t.quality),
+            '-loop', '0',
+            '-preset', 'picture',
+            '-an',
+            absPath,
+          );
+          runFfmpeg(frArgs, 60000);
+          converted = fs.existsSync(absPath) && fs.statSync(absPath).size > 1024;
+        } catch {
+          converted = false;
+        }
+      } else if (canCrossfade) {
         try {
           const cfArgs: string[] = ['-y'];
           if (videoOptions.startSec > 0) {
@@ -304,26 +362,49 @@ export function prepareWallpaperAsset(
   if (ffmpeg && ext !== '.svg') {
     const widths = [2560, 1920, 1440, 1280];
     const qualities = [88, 84, 74, 65];
+    const srcProbe = probeMediaInfo(sourcePath);
+    const lowResWarning =
+      srcProbe.width && srcProbe.height && Math.max(srcProbe.width, srcProbe.height) < 480
+        ? `Low-res source (${srcProbe.width}×${srcProbe.height}).`
+        : '';
+
     for (let i = 0; i < widths.length; i++) {
-      const vf = [`scale='min(${widths[i]},iw)':-2:flags=lanczos`, ...filterOps].join(',');
       const args: string[] = ['-y'];
       if (isVideo && videoOptions.startSec > 0) {
         args.push('-ss', String(Math.max(0, videoOptions.startSec)));
       }
-      args.push(
-        '-i', sourcePath,
-        '-frames:v', '1',
-        '-vf', vf,
-        '-c:v', 'libwebp',
-        '-q:v', String(qualities[i]),
-        absPath,
-      );
+      if (fitMode !== 'cover') {
+        const tw = Math.min(widths[i], 1920);
+        const th = Math.round((tw * 10) / 16 / 2) * 2;
+        const fc = buildFramingFilterComplex('0:v', tw, th, fitMode, filterOps, 'out');
+        args.push(
+          '-i', sourcePath,
+          '-frames:v', '1',
+          '-filter_complex', fc,
+          '-map', '[out]',
+          '-c:v', 'libwebp',
+          '-q:v', String(qualities[i]),
+          absPath,
+        );
+      } else {
+        const vf = [`scale='min(${widths[i]},iw)':-2:flags=lanczos`, ...filterOps].join(',');
+        args.push(
+          '-i', sourcePath,
+          '-frames:v', '1',
+          '-vf', vf,
+          '-c:v', 'libwebp',
+          '-q:v', String(qualities[i]),
+          absPath,
+        );
+      }
       runFfmpeg(args, 30000);
       const size = fs.statSync(absPath).size;
       if (size <= MAX_RASTER_BYTES) {
         const parts = [
           pkgNote,
-          filtersActive ? 'Visual filters applied.' : '',
+          lowResWarning,
+          fitMode !== 'cover' ? `Fit: ${fitMode}.` : '',
+          filterOps.length > 0 ? 'Visual filters applied.' : '',
           isVideoOrGif
             ? 'Converted to HD static WebP frame.'
             : `Optimized static WebP (${(size / 1024).toFixed(0)} KiB).`,

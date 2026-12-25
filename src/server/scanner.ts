@@ -373,6 +373,65 @@ function findFirstMatchingFile(dir: string, exts: Set<string>): string | null {
   return null;
 }
 
+function findBestNestedAsset(
+  projectDir: string,
+  previewPath: string | null,
+): { filePath: string; isVideo: boolean } | null {
+  const candidates: Array<{ filePath: string; score: number; isVideo: boolean }> = [];
+  const previewResolved = previewPath ? path.resolve(previewPath).toLowerCase() : '';
+
+  const walk = (dir: string, depth: number) => {
+    if (depth > 3) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+        walk(full, depth + 1);
+      } else if (entry.isFile()) {
+        if (path.resolve(full).toLowerCase() === previewResolved) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        const isVideo = VIDEO_EXTS.has(ext);
+        const isImage = IMAGE_EXTS.has(ext);
+        if (!isVideo && !isImage) continue;
+
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {
+          continue;
+        }
+        // Ignore tiny sprites/icons/textures
+        if (isImage && size < 180_000) continue;
+        if (isVideo && size < 1_200_000) continue;
+
+        const rel = path.relative(projectDir, full).toLowerCase();
+        let score = size;
+        if (/(favicon|icon|logo|cursor|alpha|mask|drop|particle|sprite|thumb|fg|shine|glow|normal|depth|font)/i.test(rel)) {
+          score *= 0.05;
+        }
+        if (/(bg|back|wall|city|scene|main|cover|hero|rain-bg)/i.test(rel)) {
+          score *= 2.2;
+        }
+        if (isVideo) {
+          score *= 1.8;
+        }
+        candidates.push({ filePath: full, score, isVideo });
+      }
+    }
+  };
+
+  walk(projectDir, 0);
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return { filePath: candidates[0].filePath, isVideo: candidates[0].isVideo };
+}
+
 function parseWallpaperEngineProject(
   projectDir: string,
   source: WallpaperSource,
@@ -418,13 +477,19 @@ function parseWallpaperEngineProject(
       }
     } else if (rawType === 'web') {
       kind = 'web';
-      const fallbackVideo = findFirstMatchingFile(projectDir, VIDEO_EXTS);
-      if (fallbackVideo) {
-        mediaPath = fallbackVideo;
-        animatedCapable = true;
-      } else if (previewPath) {
-        mediaPath = previewPath;
-        animatedCapable = path.extname(previewPath).toLowerCase() === '.gif';
+      const nestedBest = findBestNestedAsset(projectDir, previewPath);
+      if (nestedBest) {
+        mediaPath = nestedBest.filePath;
+        animatedCapable = nestedBest.isVideo;
+      } else {
+        const fallbackVideo = findFirstMatchingFile(projectDir, VIDEO_EXTS);
+        if (fallbackVideo) {
+          mediaPath = fallbackVideo;
+          animatedCapable = true;
+        } else if (previewPath) {
+          mediaPath = previewPath;
+          animatedCapable = path.extname(previewPath).toLowerCase() === '.gif';
+        }
       }
     } else {
       // Scene or unknown: check if an embedded video or animated preview.gif exists

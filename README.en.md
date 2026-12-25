@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-[![Version](https://img.shields.io/badge/version-2.0.1-blue)](package.json)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#requirements--compatibility)

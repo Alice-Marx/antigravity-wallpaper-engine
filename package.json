@@ -1,6 +1,6 @@
 {
   "name": "antigravity-wallpaper-engine",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Wallpaper Engine plugin for Google Antigravity — browse Steam Workshop & local wallpapers, auto-convert videos/GIFs to animated WebP, extract adaptive themes, and manage Home/Chat wallpapers in a visual studio.",
   "type": "module",
   "license": "MIT",
