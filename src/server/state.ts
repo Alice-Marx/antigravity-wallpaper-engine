@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AppState,
+  AudioConfig,
   ModeThemeState,
   RotationConfig,
   SurfaceConfig,
@@ -58,6 +59,16 @@ function defaultRotation(): RotationConfig {
   };
 }
 
+function defaultAudio(): AudioConfig {
+  return {
+    enabled: false,
+    muted: false,
+    volume: 45,
+    customAudioPath: null,
+    preferCustomAudio: false,
+  };
+}
+
 export function createDefaultState(): AppState {
   return {
     language: 'auto',
@@ -67,6 +78,7 @@ export function createDefaultState(): AppState {
     favorites: [],
     playlists: [],
     rotation: defaultRotation(),
+    audio: defaultAudio(),
     activeMode: 'dark',
     dark: defaultModeState(false),
     light: defaultModeState(true),
@@ -132,6 +144,10 @@ export class StateStore {
         rotation: {
           ...defaults.rotation,
           ...(raw.rotation ?? {}),
+        },
+        audio: {
+          ...defaults.audio,
+          ...(raw.audio ?? {}),
         },
         videoOptions: {
           ...defaults.videoOptions,

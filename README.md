@@ -2,12 +2,12 @@
 
 中文 | [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue)](package.json)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#环境要求与兼容性)
 
-将本地 **Steam Wallpaper Engine** 工坊壁纸（含原生 `scene.pkg` / `.tex` 4K 原画与内嵌视频解包）、自定义图片/视频文件夹和内置动态 SVG 引入 **Google Antigravity** 的首页（Home）与聊天界面（Chat），并在侧边栏提供一个中英双语可视化工作室（MCP App），支持 FFmpeg 视觉后期滤镜、无缝淡入淡出动态 WebP、液态玻璃配色、动态氛围前景层与播放列表定时轮换。
+将本地 **Steam Wallpaper Engine** 工坊壁纸（含原生 `scene.pkg` / `.tex` 4K 原画、内嵌视频与背景音效解包）、自定义图片/视频文件夹和内置动态 SVG 引入 **Google Antigravity** 的首页（Home）与聊天界面（Chat），并在侧边栏提供一个中英双语可视化工作室（MCP App），支持后台壁纸声音播放、FFmpeg 画面适配与视觉后期滤镜、无缝淡入淡出动态 WebP、液态玻璃配色、动态氛围前景层与播放列表定时轮换。
 
 ![Wallpaper Engine Studio 界面预览](assets/studio-preview.jpg)
 *图：Antigravity 内的 Wallpaper Engine Studio（MCP App）面板，支持模式/区域切换、搜索筛选与一键应用。*
@@ -19,9 +19,13 @@
 1. **Steam Wallpaper Engine 自动发现 + 原生 `scene.pkg` / `.tex` 4K 解包**：
    - Windows 自动读取注册表 Steam 安装路径并解析各盘符 `libraryfolders.vdf`（支持 `steamapps/` 与 `config/` 双路径），定位工坊目录 `431960` 与内置项目；macOS / Linux 自动扫描标准 Steam 目录。
    - 内置纯 TypeScript 的 `PKGV` + `TEXV/TEXB`（含 LZ4 解压、流式大视频提取、DXT1/DXT3/DXT5 DDS 与 RGBA8888 转换）解包器，直接从 `scene.pkg` 提取真 4K/2K 背景原画或内嵌 MP4 视频，不再局限于低清 `preview.jpg`。
-2. **FFmpeg 视觉后期滤镜 + 视频首尾无缝循环**：
+2. **后台壁纸声音引擎（`ffplay` 纯音频循环）**：
+   - 自动识别视频壁纸原声、Web/Scene 子目录音效以及 `scene.pkg` 内嵌 BGM/雨声，使用 `-nodisp -vn` 无窗口低占用后台循环播放（关闭面板仍持续播放，关闭 Antigravity 自动退出不留残留）。
+   - 面板内置迷你音频条（一键开关/静音、0–100% 音量滑块与音轨名显示），支持切换壁纸自动换音轨，也支持配置自定义背景音乐/白噪音。
+3. **FFmpeg 画面适配 + 视觉后期滤镜 + 视频无缝循环**：
+   - 支持 3 种画面适配比例（`铺满裁剪` / `完整画面 + 柔光模糊衬底` / `居中缩放留边防过度放大`），并自动挖掘 Steam Web 壁纸子目录中的高清原画，彻底解决小图拉伸和窄聊天栏裁切失真。
    - 首页（`home`）与聊天区（`chat`）各自独立支持 **高斯模糊（Blur 0–20）**、**暗化/提亮（Brightness）**、**饱和度（Saturation）**、**电影暗角（Vignette）**，内置聊天区「一键护眼毛玻璃」预设。
-   - `.mp4` / `.webm` / `.mov` / `.gif` 自动转为循环动态 `.webp`，支持 **首尾交叉淡入淡出无缝循环（Crossfade Loop）** 并自动阶梯压缩至 Antigravity 4 MiB 上限内。
+   - `.mp4` / `.webm` / `.mov` / `.gif` 自动转为循环动态 `.webp`（默认宽度 `1280px`），支持 **首尾交叉淡入淡出无缝循环（Crossfade Loop）** 并自动阶梯压缩至 Antigravity 4 MiB 上限内。
 3. **液态玻璃质感 & 7 套配色基底混搭**：
    - 可在任意壁纸上叠加 `Adaptive 自适应`、`Liquid Glass 液态通透`、`Tokyo Night`、`Catppuccin`、`Nord`、`Vesper`、`Sakura Light` 配色风格，并自由调节 **卡片与侧边栏不透明度（35%–98%）**，全部通过 WCAG AA 对比度校验。
 4. **7 种动态 SVG 氛围前景层（`chatColumn`）**：
@@ -99,6 +103,7 @@ Installed Antigravity Wallpaper Engine plugin to:
 - `按大小列出我的 Steam Scene 壁纸` → `list_wallpapers`
 - `把 D:\Wallpapers\rain.mp4 设为首页动态壁纸` → `apply_wallpaper`
 - `把聊天区设为液态玻璃风格，模糊 6、暗化 -0.15 并叠加细雨特效` → `set_options`
+- `开启壁纸声音并将音量调到 35%` → `set_audio`
 - `开启每 15 分钟随机轮换收藏壁纸` → `set_rotation`
 - `随机换一张壁纸` → `next_wallpaper`
 - `清空聊天区壁纸` → `clear_wallpaper`

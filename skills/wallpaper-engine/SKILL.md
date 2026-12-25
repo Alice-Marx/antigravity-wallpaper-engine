@@ -28,6 +28,7 @@ interactive bilingual MCP App studio.
      `glassOpacity`, `chatColumnOverlay` (`aurora`, `stars`, `sakura`, `rain`, `snow`, `fireflies`, `cyber`),
      and video/pkg conversion options.
    - Use `set_rotation` to enable, pause, resume, or schedule automatic playlist rotation.
+   - Use `set_audio` to enable/disable wallpaper background sound, mute/unmute, adjust volume (0–100), or configure a custom ambient BGM audio file.
    - Use `next_wallpaper` to cycle or shuffle a playlist/favorites; use `clear_wallpaper` to clear a surface.
 3. **Applying the theme in Antigravity:**
    - Theme files hot-reload automatically, but Antigravity never switches the

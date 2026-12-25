@@ -2,12 +2,12 @@
 
 [中文](README.md) | English
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue)](package.json)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#requirements--compatibility)
 
-Bring your local **Steam Wallpaper Engine** Workshop library (with native `scene.pkg` / `.tex` 4K texture & embedded video extraction), custom image/video folders, and built-in animated SVGs into **Google Antigravity**'s Home and Chat views — managed through a bilingual MCP App studio with FFmpeg visual filters, seamless crossfade animated WebP loops, liquid glass palettes, animated SVG atmosphere overlays, and scheduled playlist rotation.
+Bring your local **Steam Wallpaper Engine** Workshop library (with native `scene.pkg` / `.tex` 4K texture, video & audio extraction), custom image/video folders, and built-in animated SVGs into **Google Antigravity**'s Home and Chat views — managed through a bilingual MCP App studio with background wallpaper audio playback, FFmpeg framing & visual filters, seamless crossfade animated WebP loops, liquid glass palettes, animated SVG atmosphere overlays, and scheduled playlist rotation.
 
 ![Wallpaper Engine Studio Preview](assets/studio-preview.jpg)
 *Wallpaper Engine Studio (MCP App) running inside Antigravity with mode/surface switches, filtering, and one-click apply.*
@@ -19,9 +19,13 @@ Bring your local **Steam Wallpaper Engine** Workshop library (with native `scene
 1. **Steam Auto-Discovery + Native `scene.pkg` / `.tex` 4K Unpacker:**
    - Reads Windows registry Steam paths and parses `libraryfolders.vdf` (both `steamapps/` and `config/`) across drives to discover Workshop ID `431960` and default projects; checks standard Steam roots on macOS/Linux.
    - Pure-TypeScript `PKGV` + `TEXV/TEXB` unpacker (LZ4 decompression, streamed MP4 extraction, DXT1/DXT3/DXT5 DDS & RGBA8888 decoding) extracts native 4K/2K scene backgrounds and embedded videos instead of blurry thumbnail previews.
-2. **FFmpeg Visual Filter Pipeline + Seamless Crossfade Video Loops:**
+2. **Background Wallpaper Audio Engine (`ffplay` audio-only loop):**
+   - Automatically detects audio tracks inside video wallpapers, project subfolders, and Steam `scene.pkg` archives, playing them headlessly (`-nodisp -vn`) in the background even after closing the studio panel (auto-stops cleanly on Antigravity exit).
+   - Includes a mini audio control bar (mute/unmute, 0–100% volume slider, active track display), auto track switching on wallpaper change, and optional custom fallback/override BGM audio.
+3. **FFmpeg Framing + Visual Filter Pipeline + Seamless Crossfade Video Loops:**
+   - 3 framing modes (`Cover`, `Full Frame + Soft Blur`, `Scaled Center Anti-Zoom`) plus recursive Web-wallpaper subfolder HD asset discovery to prevent low-res stretching and aggressive cropping.
    - Independent **Gaussian Blur (`0–20`)**, **Brightness/Dim**, **Saturation**, and **Cinematic Vignette** for Home and Chat — including a one-click **Readable Glass** preset for Chat.
-   - Converts `.mp4` / `.webm` / `.mov` / `.gif` into looping animated `.webp` with **seamless tail-to-head crossfade loops** and automatic multi-tier compression under Antigravity's 4 MiB limit.
+   - Converts `.mp4` / `.webm` / `.mov` / `.gif` into looping animated `.webp` (`1280px` default width) with **seamless tail-to-head crossfade loops** and automatic multi-tier compression under Antigravity's 4 MiB limit.
 3. **Liquid Glass & 7 Theme Base Styles:**
    - Combine any wallpaper with `Adaptive`, `Liquid Glass`, `Tokyo Night`, `Catppuccin`, `Nord`, `Vesper`, or `Sakura Light` palettes and fine-tune **Card & Sidebar Opacity (`35%–98%`)**, WCAG AA contrast checked.
 4. **7 Animated SVG Atmosphere Overlays (`chatColumn`):**
@@ -99,6 +103,7 @@ The bundled `wallpaper-engine` skill supports natural-language control:
 - `"List my Steam Scene wallpapers sorted by size"` → `list_wallpapers`
 - `"Set D:\Wallpapers\rain.mp4 as my Home animated wallpaper"` → `apply_wallpaper`
 - `"Use liquid-glass style with Chat blur 6, brightness -0.15, and rain overlay"` → `set_options`
+- `"Turn on wallpaper sound at 35% volume"` → `set_audio`
 - `"Enable random auto-rotation every 15 minutes from favorites"` → `set_rotation`
 - `"Shuffle to another wallpaper"` → `next_wallpaper`
 - `"Clear the chat wallpaper"` → `clear_wallpaper`

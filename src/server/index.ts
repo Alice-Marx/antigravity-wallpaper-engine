@@ -7,6 +7,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
+  resolveAudioTrackForWallpaper,
+  WallpaperAudioPlayer,
+} from './audio-player.js';
+import {
   extractDominantAccentHex,
   findFfmpeg,
   generateLargePreviewDataUrl,
@@ -60,6 +64,7 @@ const thumbCacheDir = path.join(dataDir, 'thumbs');
 const pkgCacheDir = path.join(dataDir, 'pkg-cache');
 const importedDir = path.join(dataDir, 'imported');
 const stateStore = new StateStore(dataDir);
+const audioPlayer = new WallpaperAudioPlayer();
 
 // Seed default themes & built-in animated SVG wallpapers on first run
 if (seedInitialThemesIfEmpty(pluginRoot, stateStore.get())) {
@@ -218,6 +223,8 @@ function buildStudioPayload(opts: {
 
   return {
     ffmpegAvailable: Boolean(findFfmpeg()),
+    ffplayAvailable: audioPlayer.isAvailable(),
+    audioStatus: audioPlayer.getStatus(),
     detectedSteamDirs: scan.detectedSteamDirs,
     customFolders: st.customFolders,
     customFiles: st.customFiles,
@@ -235,10 +242,67 @@ function buildStudioPayload(opts: {
       favorites: st.favorites,
       playlists: st.playlists,
       rotation: st.rotation,
+      audio: st.audio,
       videoOptions: st.videoOptions,
       presets: st.presets,
     },
     ...(opts.message ? { message: opts.message } : {}),
+  };
+}
+
+function getActiveWallpaperItem(mode?: ThemeMode): WallpaperItem | undefined {
+  const st = stateStore.get();
+  const targetMode = mode ?? st.activeMode;
+  const activeId = st[targetMode].home.wallpaperId ?? st[targetMode].chat.wallpaperId;
+  if (!activeId) return undefined;
+  return getScan(false).wallpapers.find((w) => w.id === activeId);
+}
+
+function syncAudioPlayback(explicitItem?: WallpaperItem): {
+  playing: boolean;
+  trackLabel: string | null;
+  note: string;
+} {
+  const st = stateStore.get();
+  if (!st.audio.enabled || st.audio.muted || st.audio.volume <= 0) {
+    audioPlayer.stop();
+    return {
+      playing: false,
+      trackLabel: null,
+      note: !st.audio.enabled ? 'Audio off.' : 'Audio muted.',
+    };
+  }
+
+  const item = explicitItem ?? getActiveWallpaperItem();
+  let track = null;
+  if (st.audio.preferCustomAudio && st.audio.customAudioPath) {
+    track = resolveAudioTrackForWallpaper(undefined, pkgCacheDir, st.audio.customAudioPath);
+  }
+  if (!track) {
+    track = resolveAudioTrackForWallpaper(item, pkgCacheDir, st.audio.customAudioPath);
+  }
+
+  if (!track) {
+    audioPlayer.stop();
+    return {
+      playing: false,
+      trackLabel: null,
+      note: item ? `No audio track found in "${item.title}".` : 'No active wallpaper audio track.',
+    };
+  }
+
+  const res = audioPlayer.play(track.audioPath, track.label, st.audio.volume);
+  if (!res.started) {
+    return {
+      playing: false,
+      trackLabel: null,
+      note: res.error ?? 'Failed to start audio playback.',
+    };
+  }
+  return {
+    playing: true,
+    trackLabel: track.label,
+    note: `Playing audio: ${track.label} (${st.audio.volume}%).`,
   };
 }
 
@@ -361,13 +425,16 @@ function applyWallpaperItem(
   writeActiveThemeFiles(pluginRoot, st);
   stateStore.save();
 
+  const audioSync = st.audio.enabled && !st.audio.muted ? syncAudioPlayback(item) : null;
+
   const sizeLabel =
     primaryPrepared.sizeBytes >= 1024 * 1024
       ? `${(primaryPrepared.sizeBytes / 1024 / 1024).toFixed(2)} MiB`
       : `${Math.max(1, Math.round(primaryPrepared.sizeBytes / 1024))} KiB`;
   const kindLabel = primaryPrepared.animated ? 'Animated' : 'Static';
   const noteSuffix = primaryPrepared.note ? ` ${primaryPrepared.note}` : '';
-  const message = `Applied "${item.title}" to ${opts.surface} (${opts.mode} · ${kindLabel}, ${sizeLabel}).${noteSuffix}`;
+  const audioSuffix = audioSync ? ` ${audioSync.note}` : '';
+  const message = `Applied "${item.title}" to ${opts.surface} (${opts.mode} · ${kindLabel}, ${sizeLabel}).${noteSuffix}${audioSuffix}`;
 
   return {
     message,
@@ -473,7 +540,7 @@ const rotator = new AutoRotator(stateStore, (cfg) => {
 
 const server = new McpServer({
   name: 'antigravity-wallpaper-engine',
-  version: '2.1.0',
+  version: '2.2.0',
 });
 
 // UI Resource for MCP App
@@ -934,6 +1001,9 @@ server.registerTool(
 
     writeActiveThemeFiles(pluginRoot, st);
     stateStore.save();
+    if (!modeState.home.wallpaperId && !modeState.chat.wallpaperId) {
+      audioPlayer.stop();
+    }
 
     const msg = `Cleared ${args.surface} wallpaper (${args.mode} mode).`;
     return {
@@ -980,6 +1050,62 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: statusText }],
       structuredContent: { message: statusText, rotation: rot },
+    };
+  },
+);
+
+// 8. Wallpaper background audio control
+server.registerTool(
+  'set_audio',
+  {
+    title: 'Control Wallpaper Audio',
+    description:
+      'Enable/disable background wallpaper audio playback, mute/unmute, set volume (0–100), or specify a custom fallback/override BGM audio file (mp3/wav/ogg/flac/m4a). Automatically extracts sound from video wallpapers, project folders, or Steam scene.pkg.',
+    inputSchema: {
+      enabled: z.boolean().optional(),
+      muted: z.boolean().optional(),
+      volume: z.number().min(0).max(100).optional(),
+      customAudioPath: z.string().optional().describe('Local audio file path or empty string to clear'),
+      preferCustomAudio: z.boolean().optional(),
+    },
+  },
+  async (args) => {
+    let customError: string | null = null;
+    stateStore.save((draft) => {
+      if (args.enabled !== undefined) draft.audio.enabled = args.enabled;
+      if (args.muted !== undefined) draft.audio.muted = args.muted;
+      if (args.volume !== undefined) draft.audio.volume = Math.max(0, Math.min(100, Math.round(args.volume)));
+      if (args.preferCustomAudio !== undefined) draft.audio.preferCustomAudio = args.preferCustomAudio;
+      if (args.customAudioPath !== undefined) {
+        const cleaned = args.customAudioPath.trim().replace(/^["']+|["']+$/g, '');
+        if (!cleaned) {
+          draft.audio.customAudioPath = null;
+        } else {
+          const resolved = path.resolve(cleaned);
+          if (!fs.existsSync(resolved)) {
+            customError = `Audio file not found: ${resolved}`;
+          } else {
+            draft.audio.customAudioPath = resolved;
+          }
+        }
+      }
+    });
+
+    if (customError) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: customError }],
+      };
+    }
+
+    const sync = syncAudioPlayback();
+    return {
+      content: [{ type: 'text', text: sync.note }],
+      structuredContent: {
+        message: sync.note,
+        audio: stateStore.get().audio,
+        audioStatus: audioPlayer.getStatus(),
+      },
     };
   },
 );
@@ -1470,6 +1596,13 @@ server.registerTool(
 
 async function main(): Promise<void> {
   rotator.start();
+  if (stateStore.get().audio.enabled && !stateStore.get().audio.muted) {
+    try {
+      syncAudioPlayback();
+    } catch {
+      // ignore startup audio errors
+    }
+  }
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

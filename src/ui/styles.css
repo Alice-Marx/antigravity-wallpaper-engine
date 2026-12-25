@@ -185,6 +185,46 @@ html, body {
 .slot-summary { font-size: 11.5px; color: var(--fg-2); }
 .slot-summary strong { color: var(--fg); font-weight: 600; }
 
+.active-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.audio-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px 8px 3px 4px;
+}
+
+.audio-mini input[type="range"] {
+  width: 68px;
+  accent-color: var(--accent);
+}
+
+.audio-track-label {
+  font-size: 11px;
+  color: var(--fg-2);
+  max-width: 135px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audio-mini.is-playing {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.audio-mini.is-playing .audio-track-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 

@@ -115,6 +115,17 @@ export interface RotationConfig {
   nextRotateAt: string | null;
 }
 
+export interface AudioConfig {
+  enabled: boolean;
+  muted: boolean;
+  /** Playback volume 0–100 */
+  volume: number;
+  /** Optional custom local audio/BGM file (mp3/wav/ogg/flac/m4a) */
+  customAudioPath: string | null;
+  /** If true, play customAudioPath even when the wallpaper has its own sound */
+  preferCustomAudio: boolean;
+}
+
 export interface SavedPreset {
   id: string;
   label: string;
@@ -133,6 +144,7 @@ export interface AppState {
   favorites: string[];
   playlists: Playlist[];
   rotation: RotationConfig;
+  audio: AudioConfig;
   activeMode: ThemeMode;
   dark: ModeThemeState;
   light: ModeThemeState;

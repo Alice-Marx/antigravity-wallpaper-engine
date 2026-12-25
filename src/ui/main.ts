@@ -77,8 +77,26 @@ interface RotationConfig {
   nextRotateAt: string | null;
 }
 
+interface AudioConfig {
+  enabled: boolean;
+  muted: boolean;
+  volume: number;
+  customAudioPath: string | null;
+  preferCustomAudio: boolean;
+}
+
+interface AudioStatus {
+  available: boolean;
+  playing: boolean;
+  trackPath: string | null;
+  trackLabel: string | null;
+  volume: number;
+}
+
 interface StudioPayload {
   ffmpegAvailable: boolean;
+  ffplayAvailable?: boolean;
+  audioStatus?: AudioStatus;
   detectedSteamDirs: string[];
   customFolders: string[];
   topTags: Array<{ tag: string; count: number }>;
@@ -95,6 +113,7 @@ interface StudioPayload {
     favorites: string[];
     playlists: Playlist[];
     rotation: RotationConfig;
+    audio: AudioConfig;
     videoOptions: {
       enableAnimated: boolean;
       durationSec: number;
@@ -222,6 +241,13 @@ const I18N: Record<Lang, Record<string, string>> = {
     maxWidth: '最大宽度',
     clipStart: '截取起始时间',
     saveAppearance: '保存设置、重新烘焙滤镜并热重载',
+    cardAudio: '壁纸声音 & 自定义背景音乐',
+    audioEnabled: '后台循环播放壁纸原声（切壁纸自动换音轨）',
+    audioMuted: '静音',
+    audioVolume: '音量',
+    customAudioLabel: '自定义背景音轨 / 白噪音路径（可选，如雨声 .mp3）',
+    applyAudio: '应用声音',
+    preferCustomAudio: '优先使用自定义背景音（覆盖壁纸原声）',
     cardRotation: '定时自动轮换壁纸',
     rotEnabled: '开启后台定时轮换',
     rotInterval: '轮换间隔',
@@ -338,6 +364,13 @@ const I18N: Record<Lang, Record<string, string>> = {
     maxWidth: 'Max Width',
     clipStart: 'Clip Start Offset',
     saveAppearance: 'Save, Re-bake Filters & Hot-Reload',
+    cardAudio: 'Wallpaper Sound & Ambient BGM',
+    audioEnabled: 'Play wallpaper sound in background',
+    audioMuted: 'Mute',
+    audioVolume: 'Volume',
+    customAudioLabel: 'Custom Fallback / Override BGM Path (mp3/wav/ogg)',
+    applyAudio: 'Apply Audio',
+    preferCustomAudio: 'Override wallpaper sound with custom BGM',
     cardRotation: 'Scheduled Auto-Rotation',
     rotEnabled: 'Enable scheduled rotation',
     rotInterval: 'Interval',
@@ -555,6 +588,30 @@ function renderActiveBar(): void {
   $('slot-summary').innerHTML =
     `${escapeHtml(t('home'))}: <strong>${escapeHtml(homeName)}</strong> (${Math.round(modeState.home.opacity * 100)}%) · ` +
     `${escapeHtml(t('chat'))}: <strong>${escapeHtml(chatName)}</strong> (${Math.round(modeState.chat.opacity * 100)}%)`;
+
+  // Mini audio control bar
+  const audio = currentData.state.audio;
+  const st = currentData.audioStatus;
+  const mini = $('audio-mini');
+  const btn = $('btn-audio-toggle');
+  const volInput = $('audio-vol-mini') as HTMLInputElement;
+  const label = $('audio-track-label');
+
+  volInput.value = String(audio?.volume ?? 45);
+  const isOn = Boolean(audio?.enabled && !audio?.muted);
+  const isPlaying = Boolean(st?.playing);
+  mini.classList.toggle('is-playing', isPlaying);
+  btn.textContent = isOn ? (audio.volume > 50 ? '🔊' : '🔉') : '🔇';
+  if (isPlaying && st?.trackLabel) {
+    label.textContent = `♪ ${st.trackLabel}`;
+    label.title = st.trackLabel;
+  } else if (isOn) {
+    label.textContent = uiLang === 'zh' ? '当前无音轨' : 'No audio';
+    label.title = label.textContent;
+  } else {
+    label.textContent = uiLang === 'zh' ? '声音关' : 'Muted';
+    label.title = label.textContent;
+  }
 }
 
 function renderTagBarAndPlaylistFilter(): void {
@@ -732,6 +789,29 @@ function renderSettings(): void {
     : uiLang === 'zh'
       ? '未检测到 FFmpeg：静态图片与内置动态 SVG 仍可正常使用。'
       : 'FFmpeg not found: static images & built-in SVGs still work.';
+
+  // Audio card
+  const audio = currentData.state.audio;
+  if (audio) {
+    ($('audio-enabled-toggle') as HTMLInputElement).checked = audio.enabled;
+    ($('audio-muted-toggle') as HTMLInputElement).checked = audio.muted;
+    ($('audio-vol') as HTMLInputElement).value = String(audio.volume);
+    $('audio-vol-val').textContent = `${audio.volume}%`;
+    ($('custom-audio-input') as HTMLInputElement).value = audio.customAudioPath ?? '';
+    ($('prefer-custom-audio') as HTMLInputElement).checked = audio.preferCustomAudio;
+  }
+  const ffplayOk = currentData.ffplayAvailable !== false;
+  $('audio-status-hint').textContent = !ffplayOk
+    ? uiLang === 'zh'
+      ? '未检测到 ffplay：请安装完整版 FFmpeg（含 ffplay）以启用壁纸声音。'
+      : 'ffplay not found: install full FFmpeg (including ffplay) for audio playback.'
+    : currentData.audioStatus?.playing && currentData.audioStatus.trackLabel
+      ? uiLang === 'zh'
+        ? `正在后台循环播放：${currentData.audioStatus.trackLabel}（关闭面板后仍继续播放）`
+        : `Playing in background: ${currentData.audioStatus.trackLabel} (continues after closing panel)`
+      : uiLang === 'zh'
+        ? '支持自动提取视频原声、Web 目录音效和 Steam scene.pkg 内嵌 BGM；关闭面板后仍后台播放。'
+        : 'Plays video audio, folder sounds & Steam scene.pkg BGM in background even after closing this panel.';
 }
 
 function renderPlaylistsAndRotation(): void {
@@ -1136,6 +1216,44 @@ function bindEvents(): void {
   bindRange('video-fps', 'video-fps-val', ' fps');
   bindRange('video-width', 'video-width-val', ' px');
   bindRange('video-start', 'video-start-val', 's');
+  bindRange('audio-vol', 'audio-vol-val', '%');
+
+  // Mini audio bar controls
+  $('btn-audio-toggle').addEventListener('click', async () => {
+    if (!currentData) return;
+    const cur = currentData.state.audio;
+    const currentlyActive = Boolean(cur.enabled && !cur.muted);
+    const res = await callTool<{ message?: string }>('set_audio', {
+      enabled: !currentlyActive,
+      muted: false,
+      volume: Number(($('audio-vol-mini') as HTMLInputElement).value),
+    });
+    if (res?.message) showToast(res.message);
+    await fetchStudioData(false);
+  });
+
+  $('audio-vol-mini').addEventListener('change', async (e) => {
+    const vol = Number((e.target as HTMLInputElement).value);
+    const res = await callTool<{ message?: string }>('set_audio', {
+      enabled: vol > 0,
+      muted: vol === 0,
+      volume: vol,
+    });
+    if (res?.message) showToast(res.message);
+    await fetchStudioData(false);
+  });
+
+  $('btn-apply-audio').addEventListener('click', async () => {
+    const res = await callTool<{ message?: string }>('set_audio', {
+      enabled: ($('audio-enabled-toggle') as HTMLInputElement).checked,
+      muted: ($('audio-muted-toggle') as HTMLInputElement).checked,
+      volume: Number(($('audio-vol') as HTMLInputElement).value),
+      customAudioPath: ($('custom-audio-input') as HTMLInputElement).value,
+      preferCustomAudio: ($('prefer-custom-audio') as HTMLInputElement).checked,
+    });
+    if (res?.message) showToast(res.message);
+    await fetchStudioData(false);
+  });
 
   $('btn-chat-readable').addEventListener('click', () => {
     ($('chat-opacity') as HTMLInputElement).value = '26';

@@ -20,7 +20,7 @@
           <div>
             <div class="title-row">
               <h1>Wallpaper Engine</h1>
-              <span class="ver-pill">v2.0</span>
+              <span class="ver-pill">v2.2</span>
               <span id="rotation-pill" class="rot-pill hidden"></span>
             </div>
             <p class="subtitle" id="status-subtitle">Loading wallpaper library…</p>
@@ -61,7 +61,14 @@
           </div>
           <div class="slot-summary" id="slot-summary"></div>
         </div>
-        <button id="btn-clear" class="btn btn-ghost btn-sm" data-i18n="clear">Clear</button>
+        <div class="active-bar-right">
+          <div class="audio-mini" id="audio-mini">
+            <button id="btn-audio-toggle" class="btn btn-secondary btn-sm" title="Toggle wallpaper sound">🔇</button>
+            <input id="audio-vol-mini" type="range" min="0" max="100" value="45" title="Volume" />
+            <span id="audio-track-label" class="audio-track-label">Off</span>
+          </div>
+          <button id="btn-clear" class="btn btn-ghost btn-sm" data-i18n="clear">Clear</button>
+        </div>
       </section>
 
       <!-- TAB 1: BROWSE -->
@@ -271,6 +278,35 @@
               <input id="video-start" type="range" min="0" max="60" step="1" value="0" />
             </div>
             <p class="hint" id="ffmpeg-hint">Checking FFmpeg…</p>
+          </div>
+
+          <!-- Background Audio & Custom BGM -->
+          <div class="card">
+            <h3 data-i18n="cardAudio">Wallpaper Sound &amp; Ambient BGM</h3>
+            <div class="control-row inline">
+              <label for="audio-enabled-toggle" data-i18n="audioEnabled">Play wallpaper sound in background</label>
+              <input id="audio-enabled-toggle" type="checkbox" />
+            </div>
+            <div class="control-row inline">
+              <label for="audio-muted-toggle" data-i18n="audioMuted">Mute</label>
+              <input id="audio-muted-toggle" type="checkbox" />
+            </div>
+            <div class="control-row">
+              <label for="audio-vol"><span data-i18n="audioVolume">Volume</span> <span id="audio-vol-val">45%</span></label>
+              <input id="audio-vol" type="range" min="0" max="100" value="45" />
+            </div>
+            <div class="control-row">
+              <label for="custom-audio-input" data-i18n="customAudioLabel">Custom Fallback / Override BGM Path</label>
+              <div class="inline-form">
+                <input id="custom-audio-input" type="text" placeholder="e.g. D:\Music\rain.mp3" />
+                <button id="btn-apply-audio" class="btn btn-primary btn-sm" data-i18n="applyAudio">Apply Audio</button>
+              </div>
+            </div>
+            <div class="control-row inline">
+              <label for="prefer-custom-audio" data-i18n="preferCustomAudio">Override wallpaper's own sound with custom BGM</label>
+              <input id="prefer-custom-audio" type="checkbox" />
+            </div>
+            <p class="hint" id="audio-status-hint">Background audio keeps playing even after closing this panel.</p>
           </div>
         </div>
 

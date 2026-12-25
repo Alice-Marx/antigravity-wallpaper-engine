@@ -376,6 +376,77 @@ export function findScenePkgFile(projectDir: string): string | null {
   return null;
 }
 
+export interface ExtractedPkgAudio {
+  audioPath: string;
+  sourceEntry: string;
+  sizeBytes: number;
+}
+
+/**
+ * Extracts the primary BGM / ambient audio track embedded inside a Wallpaper Engine scene.pkg
+ * (e.g. sounds/*.mp3, *.ogg, *.wav, *.flac, *.m4a).
+ */
+export function extractScenePkgAudio(
+  projectDir: string,
+  cacheRoot: string,
+  cacheKey: string,
+): ExtractedPkgAudio | null {
+  const pkgPath = findScenePkgFile(projectDir);
+  if (!pkgPath) return null;
+
+  const itemCacheDir = path.join(cacheRoot, cacheKey.replace(/[^a-zA-Z0-9_-]/g, '_'));
+  const metaPath = path.join(itemCacheDir, 'audio-meta.json');
+
+  if (fs.existsSync(metaPath)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as ExtractedPkgAudio | { none: true };
+      if ('none' in cached) return null;
+      if (cached.audioPath && fs.existsSync(cached.audioPath)) {
+        return cached;
+      }
+    } catch {
+      // re-extract
+    }
+  }
+
+  const parsed = parsePkgIndex(pkgPath);
+  if (!parsed) return null;
+
+  fs.mkdirSync(itemCacheDir, { recursive: true });
+
+  const audioEntries = parsed.entries
+    .filter((e) => /\.(mp3|ogg|wav|m4a|flac|opus)$/i.test(e.name) && e.size > 20_000 && e.size < 150 * 1024 * 1024)
+    .sort((a, b) => {
+      const score = (e: PkgEntry) => {
+        let s = e.size;
+        const n = e.name.toLowerCase();
+        if (/(bgm|music|loop|ambient|rain|song|main|theme)/i.test(n)) s *= 2.5;
+        if (/(click|hover|ui|sfx|beep)/i.test(n)) s *= 0.1;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+  if (audioEntries.length === 0) {
+    fs.writeFileSync(metaPath, JSON.stringify({ none: true }), 'utf8');
+    return null;
+  }
+
+  const top = audioEntries[0];
+  const ext = path.extname(top.name).toLowerCase();
+  const outPath = path.join(itemCacheDir, `audio${ext}`);
+  const buf = readPkgEntryBuffer(pkgPath, parsed.dataStart, top);
+  fs.writeFileSync(outPath, buf);
+
+  const result: ExtractedPkgAudio = {
+    audioPath: outPath,
+    sourceEntry: top.name,
+    sizeBytes: buf.length,
+  };
+  fs.writeFileSync(metaPath, JSON.stringify(result, null, 2), 'utf8');
+  return result;
+}
+
 /**
  * Extracts the highest-resolution background image from a Wallpaper Engine scene.pkg.
  * Caches result under cacheRoot/<cacheKey>/ so repeat calls are instant.
