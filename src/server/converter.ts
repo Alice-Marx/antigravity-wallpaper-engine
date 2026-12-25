@@ -2,7 +2,15 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ThemeMode, ThemeSeeds, VideoConvertOptions, WallpaperItem } from './types.js';
+import { extractScenePkgWallpaper } from './pkg-extractor.js';
+import type {
+  SurfaceFilters,
+  ThemeBaseStyle,
+  ThemeMode,
+  ThemeSeeds,
+  VideoConvertOptions,
+  WallpaperItem,
+} from './types.js';
 
 export const MAX_RASTER_BYTES = 3_950_000; // Strictly under Antigravity's 4 MiB limit
 export const MAX_SVG_BYTES = 510_000; // Strictly under Antigravity's 512 KiB limit
@@ -65,7 +73,35 @@ export interface PreparedAsset {
   absPath: string;
   sizeBytes: number;
   animated: boolean;
+  extractedFromPkg?: boolean;
   note?: string;
+}
+
+function buildVisualFilterOps(filters?: SurfaceFilters): string[] {
+  if (!filters) return [];
+  const ops: string[] = [];
+  const blur = Number.isFinite(filters.blur) ? Math.max(0, Math.min(20, filters.blur)) : 0;
+  const brightness = Number.isFinite(filters.brightness)
+    ? Math.max(-0.45, Math.min(0.25, filters.brightness))
+    : 0;
+  const saturation = Number.isFinite(filters.saturation)
+    ? Math.max(0.2, Math.min(1.8, filters.saturation))
+    : 1;
+
+  if (blur > 0.2) {
+    ops.push(`gblur=sigma=${blur.toFixed(1)}`);
+  }
+  if (Math.abs(brightness) > 0.01 || Math.abs(saturation - 1) > 0.02) {
+    ops.push(`eq=brightness=${brightness.toFixed(2)}:saturation=${saturation.toFixed(2)}`);
+  }
+  if (filters.vignette) {
+    ops.push('vignette=PI/4');
+  }
+  return ops;
+}
+
+function hasActiveFilters(filters?: SurfaceFilters): boolean {
+  return buildVisualFilterOps(filters).length > 0;
 }
 
 export function prepareWallpaperAsset(
@@ -74,6 +110,8 @@ export function prepareWallpaperAsset(
   slotPrefix: string,
   animated: boolean,
   videoOptions: VideoConvertOptions,
+  filters?: SurfaceFilters,
+  pkgCacheDir?: string,
 ): PreparedAsset {
   const outDir = path.join(pluginRoot, 'assets', 'wallpapers');
   fs.mkdirSync(outDir, { recursive: true });
@@ -90,11 +128,39 @@ export function prepareWallpaperAsset(
   }
 
   const stamp = crypto.randomBytes(4).toString('hex');
-  const sourcePath = item.mediaPath;
-  const ext = path.extname(sourcePath).toLowerCase();
+  let sourcePath = item.mediaPath;
+  let extractedFromPkg = false;
+  let pkgNote = '';
 
-  // 1. SVG path
-  if (ext === '.svg') {
+  // 0. If this is a Steam Scene wallpaper with scene.pkg, extract native HD background texture / embedded MP4
+  if (
+    item.kind === 'scene' &&
+    item.hasScenePkg &&
+    videoOptions.extractScenePkg &&
+    pkgCacheDir
+  ) {
+    const extNow = path.extname(sourcePath).toLowerCase();
+    const alreadyEmbeddedVideo = ['.mp4', '.webm', '.mov'].includes(extNow);
+    if (!alreadyEmbeddedVideo) {
+      const extracted = extractScenePkgWallpaper(item.folderPath, pkgCacheDir, item.id);
+      if (extracted && fs.existsSync(extracted.imagePath)) {
+        sourcePath = extracted.imagePath;
+        extractedFromPkg = true;
+        const dims =
+          extracted.width && extracted.height
+            ? ` ${extracted.width}×${extracted.height}`
+            : '';
+        pkgNote = `Unpacked HD media${dims} from scene.pkg.`;
+      }
+    }
+  }
+
+  const ext = path.extname(sourcePath).toLowerCase();
+  const filterOps = buildVisualFilterOps(filters);
+  const filtersActive = filterOps.length > 0;
+
+  // 1. SVG path (keep vector SVG when no raster filters are applied)
+  if (ext === '.svg' && !filtersActive) {
     validateSvgFile(sourcePath);
     const filename = `${slotPrefix}-${stamp}.svg`;
     const absPath = path.join(outDir, filename);
@@ -108,12 +174,16 @@ export function prepareWallpaperAsset(
   }
 
   const ffmpeg = findFfmpeg();
-  const isVideoOrGif = ['.mp4', '.webm', '.mov', '.mkv', '.avi', '.gif'].includes(ext);
+  const isVideo = ['.mp4', '.webm', '.mov', '.mkv', '.avi'].includes(ext);
+  const isVideoOrGif = isVideo || ext === '.gif';
 
-  // 2. Animated video / GIF -> Animated WebP (auto-scaled to stay <= 3.95 MiB)
+  // 2. Animated video / GIF -> Animated WebP (with optional seamless crossfade loop & visual filters)
   if (isVideoOrGif && animated && ffmpeg) {
     const filename = `${slotPrefix}-${stamp}.webp`;
     const absPath = path.join(outDir, filename);
+
+    const probe = isVideo ? probeMediaInfo(sourcePath) : {};
+    const totalDur = probe.durationSec ?? 0;
 
     const tiers = [
       {
@@ -129,78 +199,159 @@ export function prepareWallpaperAsset(
 
     for (let i = 0; i < tiers.length; i++) {
       const t = tiers[i];
-      const args: string[] = ['-y'];
-      if (ext !== '.gif' && videoOptions.startSec > 0) {
-        args.push('-ss', String(videoOptions.startSec));
-      }
-      args.push(
-        '-i', sourcePath,
-        '-t', String(t.duration),
-        '-vf', `fps=${t.fps},scale='min(${t.width},iw)':-2:flags=lanczos`,
-        '-c:v', 'libwebp',
-        '-lossless', '0',
-        '-compression_level', '4',
-        '-q:v', String(t.quality),
-        '-loop', '0',
-        '-preset', 'picture',
-        '-an',
-        absPath,
-      );
+      const baseChain = [
+        `fps=${t.fps}`,
+        `scale='min(${t.width},iw)':-2:flags=lanczos`,
+        ...filterOps,
+      ].join(',');
 
-      runFfmpeg(args, 60000);
+      const fadeDur = 0.6;
+      const canCrossfade =
+        isVideo &&
+        videoOptions.crossfadeLoop &&
+        t.duration >= 2.2 &&
+        (totalDur === 0 || totalDur >= videoOptions.startSec + t.duration + fadeDur + 0.2);
+
+      let converted = false;
+      let usedCrossfade = false;
+
+      if (canCrossfade) {
+        try {
+          const cfArgs: string[] = ['-y'];
+          if (videoOptions.startSec > 0) {
+            cfArgs.push('-ss', String(videoOptions.startSec));
+          }
+          const bodyDur = (t.duration - fadeDur).toFixed(2);
+          const totalRead = (t.duration + fadeDur).toFixed(2);
+          const filterComplex =
+            `[0:v]${baseChain},format=rgba,split=2[main][tail];` +
+            `[main]trim=start=0:duration=${t.duration.toFixed(2)},setpts=PTS-STARTPTS[base];` +
+            `[tail]trim=start=${t.duration.toFixed(2)}:duration=${fadeDur.toFixed(2)},setpts=PTS-STARTPTS,` +
+            `fade=t=out:st=0:d=${fadeDur.toFixed(2)}:alpha=1[ov];` +
+            `[base][ov]overlay=0:0:eof_action=pass,trim=duration=${t.duration.toFixed(2)},format=yuva420p[out]`;
+
+          cfArgs.push(
+            '-i', sourcePath,
+            '-t', totalRead,
+            '-filter_complex', filterComplex,
+            '-map', '[out]',
+            '-c:v', 'libwebp',
+            '-lossless', '0',
+            '-compression_level', '4',
+            '-q:v', String(t.quality),
+            '-loop', '0',
+            '-preset', 'picture',
+            '-an',
+            absPath,
+          );
+          void bodyDur;
+          runFfmpeg(cfArgs, 60000);
+          converted = fs.existsSync(absPath) && fs.statSync(absPath).size > 1024;
+          usedCrossfade = converted;
+        } catch {
+          converted = false;
+        }
+      }
+
+      if (!converted) {
+        const args: string[] = ['-y'];
+        if (isVideo && videoOptions.startSec > 0) {
+          args.push('-ss', String(videoOptions.startSec));
+        }
+        args.push(
+          '-i', sourcePath,
+          '-t', String(t.duration),
+          '-vf', baseChain,
+          '-c:v', 'libwebp',
+          '-lossless', '0',
+          '-compression_level', '4',
+          '-q:v', String(t.quality),
+          '-loop', '0',
+          '-preset', 'picture',
+          '-an',
+          absPath,
+        );
+        runFfmpeg(args, 60000);
+      }
+
       const size = fs.statSync(absPath).size;
       if (size <= MAX_RASTER_BYTES) {
+        const parts = [
+          pkgNote,
+          usedCrossfade ? 'Seamless crossfade loop.' : '',
+          i > 0
+            ? `Auto-compressed to ${t.width}px @ ${t.fps}fps (${(size / 1024 / 1024).toFixed(2)} MiB).`
+            : `Animated WebP (${(size / 1024 / 1024).toFixed(2)} MiB).`,
+        ].filter(Boolean);
+
         return {
           relPath: `assets/wallpapers/${filename}`,
           absPath,
           sizeBytes: size,
           animated: true,
-          note:
-            i > 0
-              ? `Auto-compressed to ${t.width}px @ ${t.fps}fps (${(size / 1024 / 1024).toFixed(2)} MiB) to stay under 4 MiB.`
-              : `Animated WebP (${(size / 1024 / 1024).toFixed(2)} MiB).`,
+          extractedFromPkg,
+          note: parts.join(' '),
         };
       }
     }
-    // If still too large, fall through to static frame extraction
     if (fs.existsSync(absPath)) fs.unlinkSync(absPath);
   }
 
-  // 3. Static frame extraction from video/gif OR image optimization
+  // 3. Static frame extraction from video/gif OR image optimization + visual filters
   const filename = `${slotPrefix}-${stamp}.webp`;
   const absPath = path.join(outDir, filename);
 
-  if (ffmpeg) {
-    const inputForStatic = isVideoOrGif ? sourcePath : sourcePath;
-    const widths = [1920, 1440, 1280];
-    const qualities = [86, 76, 65];
+  if (ffmpeg && ext !== '.svg') {
+    const widths = [2560, 1920, 1440, 1280];
+    const qualities = [88, 84, 74, 65];
     for (let i = 0; i < widths.length; i++) {
+      const vf = [`scale='min(${widths[i]},iw)':-2:flags=lanczos`, ...filterOps].join(',');
       const args: string[] = ['-y'];
-      if (isVideoOrGif && ext !== '.gif') {
+      if (isVideo && videoOptions.startSec > 0) {
         args.push('-ss', String(Math.max(0, videoOptions.startSec)));
       }
       args.push(
-        '-i', inputForStatic,
+        '-i', sourcePath,
         '-frames:v', '1',
-        '-vf', `scale='min(${widths[i]},iw)':-2:flags=lanczos`,
-        '-vcodec', 'libwebp',
+        '-vf', vf,
+        '-c:v', 'libwebp',
         '-q:v', String(qualities[i]),
         absPath,
       );
       runFfmpeg(args, 30000);
       const size = fs.statSync(absPath).size;
       if (size <= MAX_RASTER_BYTES) {
+        const parts = [
+          pkgNote,
+          filtersActive ? 'Visual filters applied.' : '',
+          isVideoOrGif
+            ? 'Converted to HD static WebP frame.'
+            : `Optimized static WebP (${(size / 1024).toFixed(0)} KiB).`,
+        ].filter(Boolean);
         return {
           relPath: `assets/wallpapers/${filename}`,
           absPath,
           sizeBytes: size,
           animated: false,
-          note: isVideoOrGif
-            ? 'Converted to high-res static WebP frame.'
-            : `Optimized static WebP (${(size / 1024).toFixed(0)} KiB).`,
+          extractedFromPkg,
+          note: parts.join(' '),
         };
       }
     }
+  }
+
+  // Fallback for SVG with active filters (cannot rasterize SVG reliably without librsvg -> keep vector SVG)
+  if (ext === '.svg') {
+    validateSvgFile(sourcePath);
+    const svgName = `${slotPrefix}-${stamp}.svg`;
+    const svgAbs = path.join(outDir, svgName);
+    fs.copyFileSync(sourcePath, svgAbs);
+    return {
+      relPath: `assets/wallpapers/${svgName}`,
+      absPath: svgAbs,
+      sizeBytes: fs.statSync(svgAbs).size,
+      animated: true,
+    };
   }
 
   // Fallback without FFmpeg: direct copy for supported raster images under 4 MiB
@@ -229,6 +380,8 @@ export function prepareWallpaperAsset(
     absPath: fbAbs,
     sizeBytes: stat.size,
     animated: fbExt === '.webp',
+    extractedFromPkg,
+    note: pkgNote || undefined,
   };
 }
 
@@ -289,6 +442,132 @@ export function generateThumbnailDataUrl(item: WallpaperItem, cacheDir: string):
     return `data:${mime};base64,${fs.readFileSync(target).toString('base64')}`;
   }
   return null;
+}
+
+export interface MediaProbeInfo {
+  width?: number;
+  height?: number;
+  durationSec?: number;
+}
+
+export function probeMediaInfo(filePath: string): MediaProbeInfo {
+  if (!fs.existsSync(filePath)) return {};
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.svg') {
+    try {
+      const text = fs.readFileSync(filePath, 'utf8');
+      const vb = text.match(/viewBox=["'][\d.\s-]+?\s+[\d.\s-]+?\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)["']/i);
+      if (vb) {
+        return { width: Math.round(Number(vb[1])), height: Math.round(Number(vb[2])) };
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  }
+
+  const ffmpeg = findFfmpeg();
+  if (!ffmpeg) return {};
+
+  // Try ffprobe sibling first; fall back to parsing ffmpeg stderr
+  const ffprobe = ffmpeg.toLowerCase().endsWith('ffmpeg.exe')
+    ? ffmpeg.slice(0, -10) + 'ffprobe.exe'
+    : ffmpeg === 'ffmpeg'
+      ? 'ffprobe'
+      : path.join(path.dirname(ffmpeg), 'ffprobe');
+
+  try {
+    const out = execFileSync(
+      ffprobe,
+      [
+        '-v', 'error',
+        '-select_streams', 'v:0',
+        '-show_entries', 'stream=width,height:format=duration',
+        '-of', 'json',
+        filePath,
+      ],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000 },
+    );
+    const parsed = JSON.parse(out) as {
+      streams?: Array<{ width?: number; height?: number }>;
+      format?: { duration?: string };
+    };
+    const stream = parsed.streams?.[0];
+    const dur = parsed.format?.duration ? Number(parsed.format.duration) : undefined;
+    return {
+      width: stream?.width,
+      height: stream?.height,
+      durationSec: dur && Number.isFinite(dur) && dur > 0 ? Math.round(dur * 10) / 10 : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function generateLargePreviewDataUrl(item: WallpaperItem, cacheDir: string): string | null {
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const target = item.mediaPath && fs.existsSync(item.mediaPath) ? item.mediaPath : item.previewPath;
+  if (!target || !fs.existsSync(target)) return null;
+
+  const ext = path.extname(target).toLowerCase();
+  if (ext === '.svg') {
+    try {
+      const buf = fs.readFileSync(target);
+      if (buf.length <= MAX_SVG_BYTES) {
+        return `data:image/svg+xml;base64,${buf.toString('base64')}`;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const stat = fs.statSync(target);
+  const key = crypto
+    .createHash('sha1')
+    .update(`hd:${target}:${stat.mtimeMs}:${stat.size}`)
+    .digest('hex')
+    .slice(0, 16);
+  const cachedPath = path.join(cacheDir, `${key}-hd.jpg`);
+
+  if (fs.existsSync(cachedPath)) {
+    const buf = fs.readFileSync(cachedPath);
+    if (buf.length <= 650_000) {
+      return `data:image/jpeg;base64,${buf.toString('base64')}`;
+    }
+  }
+
+  const ffmpeg = findFfmpeg();
+  if (ffmpeg) {
+    try {
+      runFfmpeg(
+        [
+          '-y',
+          '-i', target,
+          '-frames:v', '1',
+          '-vf', "scale='min(1280,iw)':-2:flags=lanczos",
+          '-q:v', '4',
+          cachedPath,
+        ],
+        15000,
+      );
+      if (fs.existsSync(cachedPath)) {
+        const buf = fs.readFileSync(cachedPath);
+        if (buf.length <= 650_000) {
+          return `data:image/jpeg;base64,${buf.toString('base64')}`;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext) && stat.size <= 650_000) {
+    const mime =
+      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    return `data:${mime};base64,${fs.readFileSync(target).toString('base64')}`;
+  }
+
+  return generateThumbnailDataUrl(item, cacheDir);
 }
 
 // --- Adaptive Palette Extraction & WCAG AA Contrast Helpers ---
@@ -451,6 +730,245 @@ export function extractDominantAccentHex(imagePath: string): string {
     // fallback
   }
   return '#6366F1';
+}
+
+function alphaHex(opacity: number): string {
+  return clamp(Math.round(opacity * 255), 24, 255)
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase();
+}
+
+export function buildStyledPalette(
+  style: ThemeBaseStyle,
+  accentHex: string,
+  mode: ThemeMode,
+  glassOpacity = 0.84,
+): { seeds: ThemeSeeds; syntax: Record<string, string> } {
+  const effectiveGlass =
+    style === 'liquid-glass'
+      ? clamp(Math.min(glassOpacity, 0.58), 0.35, 0.62)
+      : clamp(glassOpacity, 0.35, 0.98);
+  const cardAlpha = alphaHex(effectiveGlass);
+  const sidebarAlpha = alphaHex(clamp(effectiveGlass + 0.06, 0.4, 0.98));
+  const borderAlpha = style === 'liquid-glass' ? '4A' : '2A';
+  const cardBorderAlpha = style === 'liquid-glass' ? '66' : '38';
+
+  const base = buildAdaptivePalette(accentHex, mode);
+
+  const presetOverrides: Record<
+    Exclude<ThemeBaseStyle, 'adaptive' | 'liquid-glass'>,
+    {
+      bgDark: string;
+      bgLight: string;
+      primaryDark: string;
+      primaryLight: string;
+      codeDark: string;
+      codeLight: string;
+      cardDark: string;
+      sidebarDark: string;
+      cardLight: string;
+      sidebarLight: string;
+      syntaxDark: Record<string, string>;
+    }
+  > = {
+    'tokyo-night': {
+      bgDark: '#1A1B26',
+      bgLight: '#E6E7ED',
+      primaryDark: '#7AA2F7',
+      primaryLight: '#2E59B8',
+      codeDark: '#BB9AF7',
+      codeLight: '#6B3FA0',
+      cardDark: '#24283B',
+      sidebarDark: '#16161E',
+      cardLight: '#F3F4F8',
+      sidebarLight: '#DCDFE8',
+      syntaxDark: {
+        comment: '#787C99',
+        punctuation: '#89DDFF',
+        property: '#73DACA',
+        deleted: '#F7768E',
+        inserted: '#9ECE6A',
+        tag: '#F7768E',
+        constant: '#FF9E64',
+        number: '#FF9E64',
+        string: '#9ECE6A',
+        attrName: '#BB9AF7',
+        builtin: '#2AC3DE',
+        operator: '#89DDFF',
+        variable: '#C0CAF5',
+        attrValue: '#9ECE6A',
+        keyword: '#BB9AF7',
+        function: '#7AA2F7',
+        className: '#E0AF68',
+        regex: '#B4F9F8',
+      },
+    },
+    catppuccin: {
+      bgDark: '#1E1E2E',
+      bgLight: '#EFF1F5',
+      primaryDark: '#CBA6F7',
+      primaryLight: '#7247C6',
+      codeDark: '#F5C2E7',
+      codeLight: '#B0307C',
+      cardDark: '#313244',
+      sidebarDark: '#181825',
+      cardLight: '#FFFFFF',
+      sidebarLight: '#E6E9EF',
+      syntaxDark: {
+        comment: '#9399B2',
+        punctuation: '#BAC2DE',
+        property: '#89B4FA',
+        deleted: '#F38BA8',
+        inserted: '#A6E3A1',
+        tag: '#F38BA8',
+        constant: '#FAB387',
+        number: '#FAB387',
+        string: '#A6E3A1',
+        attrName: '#F9E2AF',
+        builtin: '#94E2D5',
+        operator: '#89DCEB',
+        variable: '#CDD6F4',
+        attrValue: '#A6E3A1',
+        keyword: '#CBA6F7',
+        function: '#89B4FA',
+        className: '#F9E2AF',
+        regex: '#F5C2E7',
+      },
+    },
+    nord: {
+      bgDark: '#2E3440',
+      bgLight: '#ECEFF4',
+      primaryDark: '#88C0D0',
+      primaryLight: '#2F6F82',
+      codeDark: '#81A1C1',
+      codeLight: '#3B5C80',
+      cardDark: '#3B4252',
+      sidebarDark: '#272C36',
+      cardLight: '#F8FAFC',
+      sidebarLight: '#E5E9F0',
+      syntaxDark: {
+        comment: '#9BA5B7',
+        punctuation: '#D8DEE9',
+        property: '#88C0D0',
+        deleted: '#BF616A',
+        inserted: '#A3BE8C',
+        tag: '#81A1C1',
+        constant: '#B48EAD',
+        number: '#B48EAD',
+        string: '#A3BE8C',
+        attrName: '#8FBCBB',
+        builtin: '#88C0D0',
+        operator: '#81A1C1',
+        variable: '#E5E9F0',
+        attrValue: '#A3BE8C',
+        keyword: '#81A1C1',
+        function: '#88C0D0',
+        className: '#EBCB8B',
+        regex: '#D08770',
+      },
+    },
+    vesper: {
+      bgDark: '#101010',
+      bgLight: '#F6F5F3',
+      primaryDark: '#FFC799',
+      primaryLight: '#A85514',
+      codeDark: '#99FFE4',
+      codeLight: '#0F766E',
+      cardDark: '#1C1C1C',
+      sidebarDark: '#141414',
+      cardLight: '#FFFFFF',
+      sidebarLight: '#EDEBE7',
+      syntaxDark: {
+        comment: '#8B8B8B',
+        punctuation: '#A0A0A0',
+        property: '#FFC799',
+        deleted: '#FF8080',
+        inserted: '#99FFE4',
+        tag: '#FFC799',
+        constant: '#FFC799',
+        number: '#FFC799',
+        string: '#99FFE4',
+        attrName: '#FFC799',
+        builtin: '#99FFE4',
+        operator: '#A0A0A0',
+        variable: '#FFFFFF',
+        attrValue: '#99FFE4',
+        keyword: '#A0A0A0',
+        function: '#FFC799',
+        className: '#FFC799',
+        regex: '#99FFE4',
+      },
+    },
+    'sakura-light': {
+      bgDark: '#1F1622',
+      bgLight: '#FFF6F9',
+      primaryDark: '#F472B6',
+      primaryLight: '#BE185D',
+      codeDark: '#F9A8D4',
+      codeLight: '#9D174D',
+      cardDark: '#2C1F30',
+      sidebarDark: '#18111B',
+      cardLight: '#FFFFFF',
+      sidebarLight: '#FCEBF1',
+      syntaxDark: base.syntax,
+    },
+  };
+
+  if (style === 'adaptive' || style === 'liquid-glass') {
+    const cardBase = (base.seeds.card ?? (mode === 'dark' ? '#1B2230' : '#FFFFFF')).slice(0, 7);
+    const sidebarBase = (base.seeds.sidebar ?? (mode === 'dark' ? '#0E121B' : '#F4F6FA')).slice(0, 7);
+    const borderBase = (base.seeds.border ?? (mode === 'dark' ? '#CBD5E1' : '#334155')).slice(0, 7);
+    return {
+      seeds: {
+        ...base.seeds,
+        card: `${cardBase}${cardAlpha}`,
+        sidebar: `${sidebarBase}${sidebarAlpha}`,
+        border: `${borderBase}${borderAlpha}`,
+        cardBorder: `${borderBase}${cardBorderAlpha}`,
+      },
+      syntax: base.syntax,
+    };
+  }
+
+  const p = presetOverrides[style];
+  if (mode === 'dark') {
+    const primary = p.primaryDark;
+    const primaryForeground = contrastRatio(primary, '#0B1020') >= 4.5 ? '#0B1020' : '#FFFFFF';
+    return {
+      seeds: {
+        ...base.seeds,
+        background: p.bgDark,
+        foreground: '#EDF2F7',
+        primary,
+        primaryForeground,
+        codeForeground: p.codeDark,
+        link: primary,
+        card: `${p.cardDark}${cardAlpha}`,
+        sidebar: `${p.sidebarDark}${sidebarAlpha}`,
+        border: `#CBD5E1${borderAlpha}`,
+        cardBorder: `#CBD5E1${cardBorderAlpha}`,
+      },
+      syntax: p.syntaxDark,
+    };
+  }
+
+  return {
+    seeds: {
+      ...base.seeds,
+      background: p.bgLight,
+      foreground: '#161B26',
+      primary: p.primaryLight,
+      primaryForeground: '#FFFFFF',
+      codeForeground: p.codeLight,
+      link: p.primaryLight,
+      card: `${p.cardLight}${cardAlpha}`,
+      sidebar: `${p.sidebarLight}${sidebarAlpha}`,
+      border: `#334155${borderAlpha}`,
+      cardBorder: `#334155${cardBorderAlpha}`,
+    },
+    syntax: base.syntax,
+  };
 }
 
 export function buildAdaptivePalette(

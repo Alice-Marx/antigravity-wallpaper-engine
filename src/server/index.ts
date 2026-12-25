@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +9,14 @@ import { z } from 'zod';
 import {
   extractDominantAccentHex,
   findFfmpeg,
+  generateLargePreviewDataUrl,
   generateThumbnailDataUrl,
   prepareWallpaperAsset,
+  probeMediaInfo,
 } from './converter.js';
-import { scanAllWallpapers, type ScanResult } from './scanner.js';
+import { extractScenePkgWallpaper } from './pkg-extractor.js';
+import { AutoRotator } from './rotator.js';
+import { buildSingleFileItem, scanAllWallpapers, type ScanResult } from './scanner.js';
 import { StateStore } from './state.js';
 import {
   deleteNamedPreset,
@@ -19,9 +25,11 @@ import {
   writeActiveThemeFiles,
 } from './theme-writer.js';
 import type {
+  SurfaceFilters,
   SurfaceTarget,
   ThemeMode,
   WallpaperItem,
+  WallpaperSort,
 } from './types.js';
 
 const APP_URI = 'ui://wallpaper-engine/app.html';
@@ -49,6 +57,8 @@ const dataDir = path.resolve(
 );
 
 const thumbCacheDir = path.join(dataDir, 'thumbs');
+const pkgCacheDir = path.join(dataDir, 'pkg-cache');
+const importedDir = path.join(dataDir, 'imported');
 const stateStore = new StateStore(dataDir);
 
 // Seed default themes & built-in animated SVG wallpapers on first run
@@ -65,26 +75,64 @@ let cachedScan: ScanResult | null = null;
 function getScan(forceRescan = false): ScanResult {
   if (!cachedScan || forceRescan) {
     const st = stateStore.get();
-    cachedScan = scanAllWallpapers(pluginRoot, st.customFolders, st.steamPathsOverride);
+    cachedScan = scanAllWallpapers(
+      pluginRoot,
+      st.customFolders,
+      st.steamPathsOverride,
+      st.customFiles,
+      importedDir,
+    );
   }
   return cachedScan;
 }
 
-function filterWallpapers(
+function computeTopTags(items: WallpaperItem[]): Array<{ tag: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    for (const raw of item.tags) {
+      const t = raw.trim();
+      if (!t || t.length > 32) continue;
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, 28);
+}
+
+function filterAndSortWallpapers(
   items: WallpaperItem[],
   favorites: string[],
   opts: {
     query?: string;
     source?: string;
     kind?: string;
+    tag?: string;
+    playlistId?: string;
+    sort?: WallpaperSort | string;
   },
 ): WallpaperItem[] {
   const favSet = new Set(favorites);
+  const st = stateStore.get();
   const q = opts.query?.trim().toLowerCase() ?? '';
   const src = (opts.source ?? 'all').toLowerCase();
   const kind = (opts.kind ?? 'all').toLowerCase();
+  const tagFilter = (opts.tag ?? 'all').trim().toLowerCase();
+  const sort = (opts.sort ?? 'default') as WallpaperSort;
 
-  return items.filter((item) => {
+  let playlistSet: Set<string> | null = null;
+  if (opts.playlistId && opts.playlistId !== 'all') {
+    if (opts.playlistId === 'favorites') {
+      playlistSet = favSet;
+    } else {
+      const pl = st.playlists.find((p) => p.id === opts.playlistId);
+      if (pl) playlistSet = new Set(pl.wallpaperIds);
+    }
+  }
+
+  const filtered = items.filter((item) => {
+    if (playlistSet && !playlistSet.has(item.id)) return false;
     if (src === 'favorites' && !favSet.has(item.id)) return false;
     if (src === 'steam' && item.source !== 'steam-workshop' && item.source !== 'steam-default') return false;
     if (src === 'local' && item.source !== 'local') return false;
@@ -92,18 +140,48 @@ function filterWallpapers(
 
     if (kind !== 'all' && item.kind !== kind) return false;
 
+    if (tagFilter && tagFilter !== 'all') {
+      const hasTag = item.tags.some((t) => t.toLowerCase() === tagFilter);
+      if (!hasTag) return false;
+    }
+
     if (q) {
       const hay = `${item.title} ${item.tags.join(' ')} ${item.workshopId ?? ''} ${item.source} ${item.kind}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  if (sort === 'name-asc') {
+    return [...filtered].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+  }
+  if (sort === 'name-desc') {
+    return [...filtered].sort((a, b) => b.title.localeCompare(a.title, undefined, { sensitivity: 'base' }));
+  }
+  if (sort === 'size-desc') {
+    return [...filtered].sort((a, b) => (b.fileSizeBytes ?? 0) - (a.fileSizeBytes ?? 0));
+  }
+  if (sort === 'newest') {
+    return [...filtered].sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0));
+  }
+  if (sort === 'favorites') {
+    return [...filtered].sort((a, b) => {
+      const fa = favSet.has(a.id) ? 1 : 0;
+      const fb = favSet.has(b.id) ? 1 : 0;
+      if (fb !== fa) return fb - fa;
+      return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+    });
+  }
+  return filtered;
 }
 
 function buildStudioPayload(opts: {
   query?: string;
   source?: string;
   kind?: string;
+  tag?: string;
+  playlistId?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
   rescan?: boolean;
@@ -113,7 +191,7 @@ function buildStudioPayload(opts: {
   const scan = getScan(Boolean(opts.rescan));
   const st = stateStore.get();
   const favSet = new Set(st.favorites);
-  const filtered = filterWallpapers(scan.wallpapers, st.favorites, opts);
+  const filtered = filterAndSortWallpapers(scan.wallpapers, st.favorites, opts);
 
   const pageSize = Math.max(1, Math.min(24, opts.pageSize ?? 18));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -126,9 +204,13 @@ function buildStudioPayload(opts: {
     source: item.source,
     kind: item.kind,
     animatedCapable: item.animatedCapable,
+    hasScenePkg: Boolean(item.hasScenePkg),
     tags: item.tags,
     fileSizeBytes: item.fileSizeBytes,
+    mtimeMs: item.mtimeMs,
     workshopId: item.workshopId,
+    folderPath: item.folderPath,
+    mediaPath: item.mediaPath,
     isFavorite: favSet.has(item.id),
     thumbnailDataUrl:
       opts.includeThumbnails !== false ? generateThumbnailDataUrl(item, thumbCacheDir) : null,
@@ -138,21 +220,35 @@ function buildStudioPayload(opts: {
     ffmpegAvailable: Boolean(findFfmpeg()),
     detectedSteamDirs: scan.detectedSteamDirs,
     customFolders: st.customFolders,
+    customFiles: st.customFiles,
+    topTags: computeTopTags(scan.wallpapers),
     totalCount: scan.wallpapers.length,
     filteredCount: filtered.length,
     page,
     totalPages,
     wallpapers,
     state: {
+      language: st.language,
       activeMode: st.activeMode,
       dark: st.dark,
       light: st.light,
       favorites: st.favorites,
+      playlists: st.playlists,
+      rotation: st.rotation,
       videoOptions: st.videoOptions,
       presets: st.presets,
     },
     ...(opts.message ? { message: opts.message } : {}),
   };
+}
+
+function filtersEqual(a: SurfaceFilters, b: SurfaceFilters): boolean {
+  return (
+    Math.abs(a.blur - b.blur) < 0.05 &&
+    Math.abs(a.brightness - b.brightness) < 0.005 &&
+    Math.abs(a.saturation - b.saturation) < 0.01 &&
+    a.vignette === b.vignette
+  );
 }
 
 function applyWallpaperItem(
@@ -165,48 +261,98 @@ function applyWallpaperItem(
     rendering?: 'auto' | 'pixelated';
     adaptivePalette?: boolean;
   },
-): { message: string; accentHex: string | null; assetRelPath: string; sizeBytes: number } {
+): { message: string; accentHex: string | null; assetRelPath: string; sizeBytes: number; extractedFromPkg: boolean } {
   const st = stateStore.get();
   const modeState = st[opts.mode];
   const useAnimated = opts.animated ?? modeState.home.animated;
   const rendering = opts.rendering ?? modeState.home.rendering;
 
-  const prepared = prepareWallpaperAsset(
-    item,
-    pluginRoot,
-    `${opts.mode}-${opts.surface}`,
-    useAnimated,
-    st.videoOptions,
-  );
+  let homePrepared: ReturnType<typeof prepareWallpaperAsset> | null = null;
+  let chatPrepared: ReturnType<typeof prepareWallpaperAsset> | null = null;
 
-  const applyToSlot = (slotName: 'home' | 'chat') => {
-    const prev = modeState[slotName];
-    modeState[slotName] = {
+  if (opts.surface === 'both') {
+    homePrepared = prepareWallpaperAsset(
+      item,
+      pluginRoot,
+      `${opts.mode}-home`,
+      useAnimated,
+      st.videoOptions,
+      modeState.home.filters,
+      pkgCacheDir,
+    );
+    if (filtersEqual(modeState.home.filters, modeState.chat.filters)) {
+      chatPrepared = homePrepared;
+    } else {
+      chatPrepared = prepareWallpaperAsset(
+        item,
+        pluginRoot,
+        `${opts.mode}-chat`,
+        useAnimated,
+        st.videoOptions,
+        modeState.chat.filters,
+        pkgCacheDir,
+      );
+    }
+  } else if (opts.surface === 'home') {
+    homePrepared = prepareWallpaperAsset(
+      item,
+      pluginRoot,
+      `${opts.mode}-home`,
+      useAnimated,
+      st.videoOptions,
+      modeState.home.filters,
+      pkgCacheDir,
+    );
+  } else {
+    chatPrepared = prepareWallpaperAsset(
+      item,
+      pluginRoot,
+      `${opts.mode}-chat`,
+      useAnimated,
+      st.videoOptions,
+      modeState.chat.filters,
+      pkgCacheDir,
+    );
+  }
+
+  if (homePrepared) {
+    modeState.home = {
+      ...modeState.home,
       wallpaperId: item.id,
       wallpaperTitle: item.title,
-      assetRelPath: prepared.relPath,
+      assetRelPath: homePrepared.relPath,
       opacity:
         opts.opacity !== undefined
           ? Math.max(0.05, Math.min(1, opts.opacity))
-          : prev.opacity,
+          : modeState.home.opacity,
       rendering,
-      animated: prepared.animated,
+      animated: homePrepared.animated,
     };
-  };
+  }
 
-  if (opts.surface === 'both' || opts.surface === 'home') {
-    applyToSlot('home');
+  if (chatPrepared) {
+    modeState.chat = {
+      ...modeState.chat,
+      wallpaperId: item.id,
+      wallpaperTitle: item.title,
+      assetRelPath: chatPrepared.relPath,
+      opacity:
+        opts.opacity !== undefined
+          ? Math.max(0.05, Math.min(1, opts.opacity))
+          : modeState.chat.opacity,
+      rendering,
+      animated: chatPrepared.animated,
+    };
   }
-  if (opts.surface === 'both' || opts.surface === 'chat') {
-    applyToSlot('chat');
-  }
+
+  const primaryPrepared = homePrepared ?? chatPrepared!;
 
   if (opts.adaptivePalette !== undefined) {
     modeState.adaptivePalette = opts.adaptivePalette;
   }
 
   if (modeState.adaptivePalette) {
-    modeState.accentHex = extractDominantAccentHex(prepared.absPath);
+    modeState.accentHex = extractDominantAccentHex(primaryPrepared.absPath);
     modeState.paletteSeedSource = item.id;
   }
 
@@ -215,19 +361,88 @@ function applyWallpaperItem(
   stateStore.save();
 
   const sizeLabel =
-    prepared.sizeBytes >= 1024 * 1024
-      ? `${(prepared.sizeBytes / 1024 / 1024).toFixed(2)} MiB`
-      : `${Math.max(1, Math.round(prepared.sizeBytes / 1024))} KiB`;
-  const kindLabel = prepared.animated ? 'Animated' : 'Static';
-  const noteSuffix = prepared.note ? ` ${prepared.note}` : '';
-  const message = `Applied "${item.title}" to ${opts.surface} (${opts.mode} mode · ${kindLabel}, ${sizeLabel}).${noteSuffix}`;
+    primaryPrepared.sizeBytes >= 1024 * 1024
+      ? `${(primaryPrepared.sizeBytes / 1024 / 1024).toFixed(2)} MiB`
+      : `${Math.max(1, Math.round(primaryPrepared.sizeBytes / 1024))} KiB`;
+  const kindLabel = primaryPrepared.animated ? 'Animated' : 'Static';
+  const noteSuffix = primaryPrepared.note ? ` ${primaryPrepared.note}` : '';
+  const message = `Applied "${item.title}" to ${opts.surface} (${opts.mode} · ${kindLabel}, ${sizeLabel}).${noteSuffix}`;
 
   return {
     message,
     accentHex: modeState.accentHex,
-    assetRelPath: prepared.relPath,
-    sizeBytes: prepared.sizeBytes,
+    assetRelPath: primaryPrepared.relPath,
+    sizeBytes: primaryPrepared.sizeBytes,
+    extractedFromPkg: Boolean(primaryPrepared.extractedFromPkg),
   };
+}
+
+function getPoolForPlaylist(playlistId: string): WallpaperItem[] {
+  const scan = getScan(false);
+  const st = stateStore.get();
+  if (playlistId === 'all') return scan.wallpapers;
+  if (playlistId === 'favorites') {
+    const favs = scan.wallpapers.filter((w) => st.favorites.includes(w.id));
+    return favs.length > 0 ? favs : scan.wallpapers;
+  }
+  const pl = st.playlists.find((p) => p.id === playlistId);
+  if (pl && pl.wallpaperIds.length > 0) {
+    const idSet = new Set(pl.wallpaperIds);
+    const items = scan.wallpapers.filter((w) => idSet.has(w.id));
+    if (items.length > 0) return items;
+  }
+  return scan.wallpapers;
+}
+
+function rotateOnce(opts: {
+  playlistId: string;
+  mode: ThemeMode;
+  surface: SurfaceTarget;
+  random: boolean;
+}): { message: string; accentHex: string | null; assetRelPath: string; sizeBytes: number } {
+  const pool = getPoolForPlaylist(opts.playlistId);
+  if (pool.length === 0) {
+    throw new Error('No wallpapers available in the selected playlist.');
+  }
+  const st = stateStore.get();
+  let idx: number;
+  if (opts.random && pool.length > 1) {
+    const currentId = st[opts.mode].home.wallpaperId ?? st[opts.mode].chat.wallpaperId;
+    let tries = 0;
+    do {
+      idx = Math.floor(Math.random() * pool.length);
+      tries++;
+    } while (pool[idx].id === currentId && tries < 10);
+  } else {
+    idx = (st.playlistIndex + 1) % pool.length;
+  }
+  st.playlistIndex = idx;
+  return applyWallpaperItem(pool[idx], {
+    surface: opts.surface,
+    mode: opts.mode,
+  });
+}
+
+function openInFileExplorer(targetPath: string, selectFile: boolean): void {
+  const resolved = path.resolve(targetPath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Path does not exist: ${resolved}`);
+  }
+  if (process.platform === 'win32') {
+    const args = selectFile && fs.statSync(resolved).isFile()
+      ? ['/select,', resolved]
+      : [resolved];
+    const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' });
+    child.unref();
+  } else if (process.platform === 'darwin') {
+    const args = selectFile && fs.statSync(resolved).isFile() ? ['-R', resolved] : [resolved];
+    const child = spawn('open', args, { detached: true, stdio: 'ignore' });
+    child.unref();
+  } else {
+    const dir = fs.statSync(resolved).isFile() ? path.dirname(resolved) : resolved;
+    const child = spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' });
+    child.unref();
+  }
 }
 
 function loadAppHtml(): string {
@@ -246,9 +461,18 @@ function loadAppHtml(): string {
   return '<!doctype html><html><body><h2>Wallpaper Engine UI bundle missing</h2><p>Run npm run build.</p></body></html>';
 }
 
+const rotator = new AutoRotator(stateStore, (cfg) => {
+  rotateOnce({
+    playlistId: cfg.playlistId,
+    mode: cfg.mode,
+    surface: cfg.surface,
+    random: cfg.order === 'random',
+  });
+});
+
 const server = new McpServer({
   name: 'antigravity-wallpaper-engine',
-  version: '1.0.0',
+  version: '2.0.0',
 });
 
 // UI Resource for MCP App
@@ -257,7 +481,7 @@ server.registerResource(
   APP_URI,
   {
     title: 'Antigravity Wallpaper Engine Studio',
-    description: 'Interactive visual wallpaper browser and theme controller.',
+    description: 'Interactive visual wallpaper browser, filter lab, playlist manager, and theme controller.',
     mimeType: APP_MIME,
     _meta: {
       ui: {
@@ -282,18 +506,12 @@ server.registerTool(
   {
     title: 'Wallpaper Engine',
     description:
-      'Open the interactive Antigravity Wallpaper Engine Studio UI to browse Steam Workshop and local wallpapers, adjust opacity, convert videos to animated WebP, and apply wallpapers to Home/Chat.',
+      'Open the interactive Antigravity Wallpaper Engine Studio UI to browse Steam Workshop & local wallpapers, unpack Scene .pkg HD art, tune blur/glass/color filters, manage playlists & auto-rotation, and apply wallpapers to Home/Chat.',
     inputSchema: {
       query: z.string().optional().describe('Optional initial search filter'),
-      source: z
-        .enum(['all', 'steam', 'local', 'builtin', 'favorites'])
-        .optional()
-        .describe('Optional source filter'),
-      kind: z
-        .enum(['all', 'video', 'scene', 'gif', 'image', 'svg'])
-        .optional()
-        .describe('Optional wallpaper media kind filter'),
-      rescan: z.boolean().optional().describe('Force rescan of Steam and local folders'),
+      source: z.enum(['all', 'steam', 'local', 'builtin', 'favorites']).optional(),
+      kind: z.enum(['all', 'video', 'scene', 'gif', 'image', 'svg']).optional(),
+      rescan: z.boolean().optional(),
     },
     _meta: {
       ui: { resourceUri: APP_URI },
@@ -325,17 +543,22 @@ server.registerTool(
   },
 );
 
-// 2. Model-friendly list wallpapers
+// 2. List wallpapers with tag & sort support
 server.registerTool(
   'list_wallpapers',
   {
     title: 'List Wallpapers',
     description:
-      'List discovered wallpapers from Steam Wallpaper Engine Workshop (431960), custom local folders, and built-in animated SVGs.',
+      'List discovered wallpapers from Steam Wallpaper Engine Workshop (431960), custom local folders, and built-in animated SVGs. Supports search, source, kind, tag, playlist, and sorting.',
     inputSchema: {
       query: z.string().optional(),
       source: z.enum(['all', 'steam', 'local', 'builtin', 'favorites']).optional(),
       kind: z.enum(['all', 'video', 'scene', 'gif', 'image', 'svg']).optional(),
+      tag: z.string().optional(),
+      playlistId: z.string().optional(),
+      sort: z
+        .enum(['default', 'name-asc', 'name-desc', 'size-desc', 'newest', 'favorites'])
+        .optional(),
       page: z.number().int().min(1).optional(),
       pageSize: z.number().int().min(1).max(50).optional(),
       rescan: z.boolean().optional(),
@@ -346,13 +569,16 @@ server.registerTool(
       query: args.query,
       source: args.source,
       kind: args.kind,
+      tag: args.tag,
+      playlistId: args.playlistId,
+      sort: args.sort,
       page: args.page ?? 1,
       pageSize: args.pageSize ?? 20,
       rescan: args.rescan,
       includeThumbnails: false,
     });
-    const list = (payload.wallpapers as Array<{ id: string; title: string; source: string; kind: string }>)
-      .map((w) => `- [${w.id}] ${w.title} (${w.source}, ${w.kind})`)
+    const list = (payload.wallpapers as Array<{ id: string; title: string; source: string; kind: string; hasScenePkg?: boolean }>)
+      .map((w) => `- [${w.id}] ${w.title} (${w.source}, ${w.kind}${w.hasScenePkg ? ', pkg-HD' : ''})`)
       .join('\n');
     const summary = `Found ${payload.filteredCount} matching wallpapers (total ${payload.totalCount}, page ${payload.page}/${payload.totalPages}).\n${list}`;
     return {
@@ -362,19 +588,16 @@ server.registerTool(
   },
 );
 
-// 3. Apply a wallpaper by ID or direct local file path
+// 3. Apply a wallpaper
 server.registerTool(
   'apply_wallpaper',
   {
     title: 'Apply Wallpaper',
     description:
-      'Apply a wallpaper (by wallpaperId from list_wallpapers or by direct local filePath) to Antigravity Home, Chat, or Both surfaces. Automatically converts videos/GIFs to animated WebP under 4 MiB and updates adaptive UI colors.',
+      'Apply a wallpaper (by wallpaperId or direct local filePath) to Home, Chat, or Both surfaces. Automatically unpacks Scene .pkg HD textures, converts video/GIF to looping animated WebP with optional crossfade & visual filters, and updates theme palette.',
     inputSchema: {
-      wallpaperId: z.string().optional().describe('Wallpaper ID from list_wallpapers'),
-      filePath: z
-        .string()
-        .optional()
-        .describe('Direct absolute path to a local image, video, GIF, or SVG file'),
+      wallpaperId: z.string().optional(),
+      filePath: z.string().optional(),
       surface: z.enum(['home', 'chat', 'both']).default('both'),
       mode: z.enum(['dark', 'light']).default('dark'),
       opacity: z.number().min(0.05).max(1).optional(),
@@ -400,31 +623,15 @@ server.registerTool(
         };
       }
     } else if (args.filePath) {
-      const resolved = path.resolve(args.filePath);
-      if (!fs.existsSync(resolved)) {
+      const cleaned = args.filePath.trim().replace(/^["']+|["']+$/g, '');
+      const single = buildSingleFileItem(cleaned);
+      if (!single) {
         return {
           isError: true,
-          content: [{ type: 'text', text: `File not found: ${resolved}` }],
+          content: [{ type: 'text', text: `File not found or unsupported: ${cleaned}` }],
         };
       }
-      const ext = path.extname(resolved).toLowerCase();
-      targetItem = {
-        id: `direct:${path.basename(resolved)}`,
-        title: path.basename(resolved, ext),
-        source: 'local',
-        kind: ['.mp4', '.webm', '.mov', '.mkv', '.avi'].includes(ext)
-          ? 'video'
-          : ext === '.gif'
-            ? 'gif'
-            : ext === '.svg'
-              ? 'svg'
-              : 'image',
-        animatedCapable: ['.mp4', '.webm', '.mov', '.mkv', '.avi', '.gif', '.svg', '.webp'].includes(ext),
-        mediaPath: resolved,
-        previewPath: resolved,
-        folderPath: path.dirname(resolved),
-        tags: [],
-      };
+      targetItem = single;
     } else {
       return {
         isError: true,
@@ -445,7 +652,7 @@ server.registerTool(
         content: [
           {
             type: 'text',
-            text: `${result.message}\nTheme preset "Wallpaper Engine" (${args.mode}) has been hot-reloaded. Select "Wallpaper Engine" in Settings > Appearance > Preset (or click Apply on the plugin's Themes tab) if not already active.`,
+            text: `${result.message}\nTheme preset "Wallpaper Engine" (${args.mode}) has been hot-reloaded.`,
           },
         ],
         structuredContent: result,
@@ -464,36 +671,98 @@ server.registerTool(
   },
 );
 
-// 4. Tune appearance, opacity, overlay, and video options
+// 4. Tune appearance, visual filters, liquid glass, SVG overlay, and video options
 server.registerTool(
   'set_options',
   {
-    title: 'Update Wallpaper Options',
+    title: 'Update Wallpaper & Visual Options',
     description:
-      'Update Home/Chat opacity, chatColumn accent overlay, adaptive palette, accent color, rendering mode, or FFmpeg video conversion settings and hot-reload the theme.',
+      'Update Home/Chat opacity, visual filters (blur, brightness, saturation, vignette), liquid glass transparency, theme style (adaptive, liquid-glass, tokyo-night, catppuccin, nord, vesper, sakura-light), dynamic SVG overlays (aurora, stars, sakura, rain, snow, fireflies, cyber), and video/pkg options. Re-bakes active wallpaper filters and hot-reloads the theme.',
     inputSchema: {
       mode: z.enum(['dark', 'light']).default('dark'),
       homeOpacity: z.number().min(0.05).max(1).optional(),
       chatOpacity: z.number().min(0.05).max(1).optional(),
+      homeBlur: z.number().min(0).max(20).optional(),
+      chatBlur: z.number().min(0).max(20).optional(),
+      homeBrightness: z.number().min(-0.45).max(0.25).optional(),
+      chatBrightness: z.number().min(-0.45).max(0.25).optional(),
+      homeSaturation: z.number().min(0.2).max(1.8).optional(),
+      chatSaturation: z.number().min(0.2).max(1.8).optional(),
+      homeVignette: z.boolean().optional(),
+      chatVignette: z.boolean().optional(),
       rendering: z.enum(['auto', 'pixelated']).optional(),
-      chatColumnOverlay: z.enum(['none', 'aurora', 'stars', 'sakura', 'cyber']).optional(),
-      chatColumnOpacity: z.number().min(0.05).max(0.8).optional(),
+      chatColumnOverlay: z
+        .enum(['none', 'aurora', 'stars', 'sakura', 'rain', 'snow', 'fireflies', 'cyber'])
+        .optional(),
+      chatColumnOpacity: z.number().min(0.05).max(0.85).optional(),
+      themeStyle: z
+        .enum([
+          'adaptive',
+          'liquid-glass',
+          'tokyo-night',
+          'catppuccin',
+          'nord',
+          'vesper',
+          'sakura-light',
+        ])
+        .optional(),
+      glassOpacity: z.number().min(0.35).max(0.98).optional(),
       adaptivePalette: z.boolean().optional(),
-      accentHex: z.string().optional().describe('6-digit #rrggbb hex or empty string to auto-extract'),
+      accentHex: z.string().optional(),
       animated: z.boolean().optional(),
       videoDurationSec: z.number().min(2).max(12).optional(),
       videoFps: z.number().min(6).max(24).optional(),
       videoMaxWidth: z.number().min(480).max(1600).optional(),
       videoQuality: z.number().min(35).max(90).optional(),
       videoStartSec: z.number().min(0).max(300).optional(),
+      crossfadeLoop: z.boolean().optional(),
+      extractScenePkg: z.boolean().optional(),
+      rebakeActive: z.boolean().optional(),
     },
   },
   async (args) => {
     const st = stateStore.get();
     const modeState = st[args.mode];
 
+    let homeNeedsRebake = false;
+    let chatNeedsRebake = false;
+
     if (args.homeOpacity !== undefined) modeState.home.opacity = args.homeOpacity;
     if (args.chatOpacity !== undefined) modeState.chat.opacity = args.chatOpacity;
+
+    if (args.homeBlur !== undefined && args.homeBlur !== modeState.home.filters.blur) {
+      modeState.home.filters.blur = args.homeBlur;
+      homeNeedsRebake = true;
+    }
+    if (args.chatBlur !== undefined && args.chatBlur !== modeState.chat.filters.blur) {
+      modeState.chat.filters.blur = args.chatBlur;
+      chatNeedsRebake = true;
+    }
+    if (args.homeBrightness !== undefined && args.homeBrightness !== modeState.home.filters.brightness) {
+      modeState.home.filters.brightness = args.homeBrightness;
+      homeNeedsRebake = true;
+    }
+    if (args.chatBrightness !== undefined && args.chatBrightness !== modeState.chat.filters.brightness) {
+      modeState.chat.filters.brightness = args.chatBrightness;
+      chatNeedsRebake = true;
+    }
+    if (args.homeSaturation !== undefined && args.homeSaturation !== modeState.home.filters.saturation) {
+      modeState.home.filters.saturation = args.homeSaturation;
+      homeNeedsRebake = true;
+    }
+    if (args.chatSaturation !== undefined && args.chatSaturation !== modeState.chat.filters.saturation) {
+      modeState.chat.filters.saturation = args.chatSaturation;
+      chatNeedsRebake = true;
+    }
+    if (args.homeVignette !== undefined && args.homeVignette !== modeState.home.filters.vignette) {
+      modeState.home.filters.vignette = args.homeVignette;
+      homeNeedsRebake = true;
+    }
+    if (args.chatVignette !== undefined && args.chatVignette !== modeState.chat.filters.vignette) {
+      modeState.chat.filters.vignette = args.chatVignette;
+      chatNeedsRebake = true;
+    }
+
     if (args.rendering !== undefined) {
       modeState.home.rendering = args.rendering;
       modeState.chat.rendering = args.rendering;
@@ -504,6 +773,8 @@ server.registerTool(
     }
     if (args.chatColumnOverlay !== undefined) modeState.chatColumnOverlay = args.chatColumnOverlay;
     if (args.chatColumnOpacity !== undefined) modeState.chatColumnOpacity = args.chatColumnOpacity;
+    if (args.themeStyle !== undefined) modeState.themeStyle = args.themeStyle;
+    if (args.glassOpacity !== undefined) modeState.glassOpacity = args.glassOpacity;
     if (args.adaptivePalette !== undefined) modeState.adaptivePalette = args.adaptivePalette;
     if (args.accentHex !== undefined) {
       modeState.accentHex = /^#[0-9a-fA-F]{6}$/.test(args.accentHex) ? args.accentHex : null;
@@ -514,16 +785,65 @@ server.registerTool(
     if (args.videoMaxWidth !== undefined) st.videoOptions.maxWidth = args.videoMaxWidth;
     if (args.videoQuality !== undefined) st.videoOptions.quality = args.videoQuality;
     if (args.videoStartSec !== undefined) st.videoOptions.startSec = args.videoStartSec;
+    if (args.crossfadeLoop !== undefined) st.videoOptions.crossfadeLoop = args.crossfadeLoop;
+    if (args.extractScenePkg !== undefined) st.videoOptions.extractScenePkg = args.extractScenePkg;
+
+    if (args.rebakeActive) {
+      homeNeedsRebake = true;
+      chatNeedsRebake = true;
+    }
+
+    const rebakeNotes: string[] = [];
+    const scan = getScan(false);
+    if (homeNeedsRebake && modeState.home.wallpaperId) {
+      const homeItem = scan.wallpapers.find((w) => w.id === modeState.home.wallpaperId);
+      if (homeItem) {
+        try {
+          const p = prepareWallpaperAsset(
+            homeItem,
+            pluginRoot,
+            `${args.mode}-home`,
+            modeState.home.animated,
+            st.videoOptions,
+            modeState.home.filters,
+            pkgCacheDir,
+          );
+          modeState.home.assetRelPath = p.relPath;
+          rebakeNotes.push('Home re-baked');
+        } catch {
+          // keep previous asset
+        }
+      }
+    }
+    if (chatNeedsRebake && modeState.chat.wallpaperId) {
+      const chatItem = scan.wallpapers.find((w) => w.id === modeState.chat.wallpaperId);
+      if (chatItem) {
+        try {
+          const p = prepareWallpaperAsset(
+            chatItem,
+            pluginRoot,
+            `${args.mode}-chat`,
+            modeState.chat.animated,
+            st.videoOptions,
+            modeState.chat.filters,
+            pkgCacheDir,
+          );
+          modeState.chat.assetRelPath = p.relPath;
+          rebakeNotes.push('Chat re-baked');
+        } catch {
+          // keep previous asset
+        }
+      }
+    }
 
     st.activeMode = args.mode;
     writeActiveThemeFiles(pluginRoot, st);
     stateStore.save();
 
-    const msg = `Updated Wallpaper Engine options for ${args.mode} mode (Home ${Math.round(
-      modeState.home.opacity * 100,
-    )}%, Chat ${Math.round(modeState.chat.opacity * 100)}%, Overlay: ${
-      modeState.chatColumnOverlay
-    }). Theme hot-reloaded.`;
+    const extra = rebakeNotes.length > 0 ? ` (${rebakeNotes.join(', ')})` : '';
+    const msg = `Saved ${args.mode} settings · Style: ${modeState.themeStyle} · Glass: ${Math.round(
+      modeState.glassOpacity * 100,
+    )}% · Overlay: ${modeState.chatColumnOverlay}${extra}. Theme hot-reloaded.`;
     return {
       content: [{ type: 'text', text: msg }],
       structuredContent: { message: msg, state: st },
@@ -537,43 +857,21 @@ server.registerTool(
   {
     title: 'Next or Shuffle Wallpaper',
     description:
-      'Switch to the next or a random wallpaper from Favorites (or the entire library if Favorites is empty).',
+      'Switch to the next or a random wallpaper from a chosen playlist, Favorites, or the entire library.',
     inputSchema: {
       mode: z.enum(['dark', 'light']).default('dark'),
       surface: z.enum(['home', 'chat', 'both']).default('both'),
       random: z.boolean().default(false),
+      playlistId: z.string().default('favorites'),
     },
   },
   async (args) => {
-    const scan = getScan(false);
-    const st = stateStore.get();
-    const favPool = scan.wallpapers.filter((w) => st.favorites.includes(w.id));
-    const pool = favPool.length > 0 ? favPool : scan.wallpapers;
-
-    if (pool.length === 0) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: 'No wallpapers available in the library.' }],
-      };
-    }
-
-    let idx: number;
-    if (args.random && pool.length > 1) {
-      const currentId = st[args.mode].home.wallpaperId;
-      do {
-        idx = Math.floor(Math.random() * pool.length);
-      } while (pool[idx].id === currentId);
-    } else {
-      idx = (st.playlistIndex + 1) % pool.length;
-    }
-
-    st.playlistIndex = idx;
-    const picked = pool[idx];
-
     try {
-      const result = applyWallpaperItem(picked, {
-        surface: args.surface,
+      const result = rotateOnce({
+        playlistId: args.playlistId,
         mode: args.mode,
+        surface: args.surface,
+        random: args.random,
       });
       return {
         content: [{ type: 'text', text: result.message }],
@@ -630,6 +928,47 @@ server.registerTool(
   },
 );
 
+// 7. Auto-rotation scheduler control
+server.registerTool(
+  'set_rotation',
+  {
+    title: 'Configure Auto-Rotation',
+    description:
+      'Enable, pause, resume, or configure automatic wallpaper rotation on a timer using a playlist or favorites.',
+    inputSchema: {
+      enabled: z.boolean().optional(),
+      paused: z.boolean().optional(),
+      intervalMinutes: z.number().min(1).max(240).optional(),
+      order: z.enum(['sequential', 'random']).optional(),
+      playlistId: z.string().optional(),
+      surface: z.enum(['home', 'chat', 'both']).optional(),
+      mode: z.enum(['dark', 'light']).optional(),
+    },
+  },
+  async (args) => {
+    stateStore.save((draft) => {
+      if (args.enabled !== undefined) draft.rotation.enabled = args.enabled;
+      if (args.paused !== undefined) draft.rotation.paused = args.paused;
+      if (args.intervalMinutes !== undefined) draft.rotation.intervalMinutes = args.intervalMinutes;
+      if (args.order !== undefined) draft.rotation.order = args.order;
+      if (args.playlistId !== undefined) draft.rotation.playlistId = args.playlistId;
+      if (args.surface !== undefined) draft.rotation.surface = args.surface;
+      if (args.mode !== undefined) draft.rotation.mode = args.mode;
+    });
+    rotator.reschedule();
+    const rot = stateStore.get().rotation;
+    const statusText = !rot.enabled
+      ? 'Auto-rotation disabled.'
+      : rot.paused
+        ? 'Auto-rotation paused.'
+        : `Auto-rotation active: every ${rot.intervalMinutes} min (${rot.order}, pool: ${rot.playlistId}).`;
+    return {
+      content: [{ type: 'text', text: statusText }],
+      structuredContent: { message: statusText, rotation: rot },
+    };
+  },
+);
+
 // --- App-only tools (used exclusively by the MCP App UI) ---
 
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -638,11 +977,13 @@ server.registerTool(
   'ui_get_data',
   {
     title: 'Get Studio Data',
-    description: 'Internal UI helper to fetch paginated wallpapers with thumbnails and current state.',
     inputSchema: {
       query: z.string().optional(),
       source: z.string().optional(),
       kind: z.string().optional(),
+      tag: z.string().optional(),
+      playlistId: z.string().optional(),
+      sort: z.string().optional(),
       page: z.number().int().min(1).optional(),
       pageSize: z.number().int().min(1).max(24).optional(),
       rescan: z.boolean().optional(),
@@ -654,6 +995,9 @@ server.registerTool(
       query: args.query,
       source: args.source,
       kind: args.kind,
+      tag: args.tag,
+      playlistId: args.playlistId,
+      sort: args.sort,
       page: args.page ?? 1,
       pageSize: args.pageSize ?? 18,
       rescan: args.rescan,
@@ -662,6 +1006,311 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: 'Studio data loaded.' }],
       structuredContent: payload,
+    };
+  },
+);
+
+server.registerTool(
+  'ui_get_preview',
+  {
+    title: 'Get High-Res Wallpaper Preview',
+    inputSchema: {
+      wallpaperId: z.string(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    const scan = getScan(false);
+    const item = scan.wallpapers.find((w) => w.id === args.wallpaperId);
+    if (!item) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `Wallpaper not found: ${args.wallpaperId}` }],
+      };
+    }
+
+    const st = stateStore.get();
+    let previewItem = item;
+    let extractedFromPkg = false;
+    let pkgSourceEntry: string | null = null;
+
+    if (item.kind === 'scene' && item.hasScenePkg && st.videoOptions.extractScenePkg) {
+      const extracted = extractScenePkgWallpaper(item.folderPath, pkgCacheDir, item.id);
+      if (extracted && fs.existsSync(extracted.imagePath)) {
+        extractedFromPkg = true;
+        pkgSourceEntry = extracted.sourceEntry;
+        previewItem = {
+          ...item,
+          mediaPath: extracted.imagePath,
+          previewPath: extracted.imagePath,
+        };
+      }
+    }
+
+    const probe = probeMediaInfo(previewItem.mediaPath);
+    const previewDataUrl = generateLargePreviewDataUrl(previewItem, thumbCacheDir);
+    const workshopUrl = item.workshopId
+      ? `https://steamcommunity.com/sharedfiles/filedetails/?id=${item.workshopId}`
+      : null;
+
+    return {
+      content: [{ type: 'text', text: `Loaded HD preview for ${item.title}.` }],
+      structuredContent: {
+        id: item.id,
+        title: item.title,
+        source: item.source,
+        kind: item.kind,
+        animatedCapable: item.animatedCapable,
+        hasScenePkg: Boolean(item.hasScenePkg),
+        extractedFromPkg,
+        pkgSourceEntry,
+        tags: item.tags,
+        fileSizeBytes: item.fileSizeBytes,
+        mtimeMs: item.mtimeMs,
+        width: probe.width ?? null,
+        height: probe.height ?? null,
+        durationSec: probe.durationSec ?? null,
+        mediaPath: item.mediaPath,
+        folderPath: item.folderPath,
+        workshopId: item.workshopId ?? null,
+        workshopUrl,
+        isFavorite: st.favorites.includes(item.id),
+        playlistIds: st.playlists
+          .filter((p) => p.wallpaperIds.includes(item.id))
+          .map((p) => p.id),
+        previewDataUrl,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'ui_open_folder',
+  {
+    title: 'Open Wallpaper Folder',
+    inputSchema: {
+      wallpaperId: z.string().optional(),
+      folderPath: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    try {
+      if (args.wallpaperId) {
+        const scan = getScan(false);
+        const item = scan.wallpapers.find((w) => w.id === args.wallpaperId);
+        if (!item) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `Wallpaper not found: ${args.wallpaperId}` }],
+          };
+        }
+        openInFileExplorer(item.mediaPath, true);
+        return {
+          content: [{ type: 'text', text: `Opened folder for ${item.title}.` }],
+          structuredContent: { message: `Opened folder: ${item.folderPath}` },
+        };
+      }
+      if (args.folderPath) {
+        openInFileExplorer(args.folderPath, false);
+        return {
+          content: [{ type: 'text', text: `Opened folder: ${args.folderPath}` }],
+          structuredContent: { message: `Opened folder: ${args.folderPath}` },
+        };
+      }
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Provide wallpaperId or folderPath.' }],
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+      };
+    }
+  },
+);
+
+server.registerTool(
+  'ui_import_file',
+  {
+    title: 'Import Single Wallpaper File',
+    inputSchema: {
+      filePath: z.string().optional(),
+      fileName: z.string().optional(),
+      base64Data: z.string().optional(),
+      applyImmediately: z.boolean().default(false),
+      surface: z.enum(['home', 'chat', 'both']).default('both'),
+      mode: z.enum(['dark', 'light']).default('dark'),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    try {
+      let targetPath: string;
+      if (args.filePath && args.filePath.trim()) {
+        const cleaned = args.filePath.trim().replace(/^["']+|["']+$/g, '');
+        targetPath = path.resolve(cleaned);
+        const check = buildSingleFileItem(targetPath);
+        if (!check) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `File not found or unsupported format: ${targetPath}` }],
+          };
+        }
+        stateStore.save((draft) => {
+          if (!draft.customFiles.includes(targetPath)) {
+            draft.customFiles.unshift(targetPath);
+          }
+        });
+      } else if (args.fileName && args.base64Data) {
+        const safeBase = path
+          .basename(args.fileName)
+          .replace(/[^a-zA-Z0-9._\u4e00-\u9fff-]/g, '_');
+        const ext = path.extname(safeBase).toLowerCase();
+        if (!['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.mp4', '.webm', '.mov'].includes(ext)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `Unsupported file extension: ${ext || '(none)'}` }],
+          };
+        }
+        const buf = Buffer.from(args.base64Data, 'base64');
+        if (buf.length > 6 * 1024 * 1024) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Uploaded file exceeds 6 MiB. Paste its local file path instead.' }],
+          };
+        }
+        fs.mkdirSync(importedDir, { recursive: true });
+        targetPath = path.join(importedDir, safeBase);
+        fs.writeFileSync(targetPath, buf);
+      } else {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Provide filePath or (fileName + base64Data).' }],
+        };
+      }
+
+      const freshScan = getScan(true);
+      const importedItem = freshScan.wallpapers.find(
+        (w) => path.resolve(w.mediaPath).toLowerCase() === path.resolve(targetPath).toLowerCase(),
+      );
+
+      if (args.applyImmediately && importedItem) {
+        const applied = applyWallpaperItem(importedItem, {
+          surface: args.surface,
+          mode: args.mode,
+        });
+        return {
+          content: [{ type: 'text', text: applied.message }],
+          structuredContent: { message: applied.message, wallpaperId: importedItem.id },
+        };
+      }
+
+      const msg = `Imported "${path.basename(targetPath)}" into library.`;
+      return {
+        content: [{ type: 'text', text: msg }],
+        structuredContent: { message: msg, wallpaperId: importedItem?.id ?? null },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+      };
+    }
+  },
+);
+
+server.registerTool(
+  'ui_set_lang',
+  {
+    title: 'Set Studio UI Language',
+    inputSchema: {
+      language: z.enum(['auto', 'zh', 'en']),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    stateStore.save((draft) => {
+      draft.language = args.language;
+    });
+    return {
+      content: [{ type: 'text', text: `Language set to ${args.language}.` }],
+      structuredContent: { language: args.language },
+    };
+  },
+);
+
+server.registerTool(
+  'ui_playlist_op',
+  {
+    title: 'Manage Playlists',
+    inputSchema: {
+      action: z.enum(['create', 'delete', 'rename', 'add_item', 'remove_item']),
+      playlistId: z.string().optional(),
+      name: z.string().optional(),
+      wallpaperId: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    let msg = '';
+    if (args.action === 'create') {
+      const name = args.name?.trim().slice(0, 48);
+      if (!name) {
+        return { isError: true, content: [{ type: 'text', text: 'Playlist name is required.' }] };
+      }
+      const id = `pl-${crypto.randomBytes(4).toString('hex')}`;
+      stateStore.save((draft) => {
+        draft.playlists.push({
+          id,
+          name,
+          wallpaperIds: args.wallpaperId ? [args.wallpaperId] : [],
+          createdAt: new Date().toISOString(),
+        });
+      });
+      msg = `Created playlist "${name}".`;
+    } else if (args.action === 'delete') {
+      stateStore.save((draft) => {
+        draft.playlists = draft.playlists.filter((p) => p.id !== args.playlistId);
+        if (draft.rotation.playlistId === args.playlistId) {
+          draft.rotation.playlistId = 'favorites';
+        }
+      });
+      msg = 'Playlist deleted.';
+    } else if (args.action === 'rename') {
+      const name = args.name?.trim().slice(0, 48);
+      if (!name) {
+        return { isError: true, content: [{ type: 'text', text: 'New playlist name is required.' }] };
+      }
+      stateStore.save((draft) => {
+        const pl = draft.playlists.find((p) => p.id === args.playlistId);
+        if (pl) pl.name = name;
+      });
+      msg = `Renamed playlist to "${name}".`;
+    } else if (args.action === 'add_item' && args.playlistId && args.wallpaperId) {
+      stateStore.save((draft) => {
+        const pl = draft.playlists.find((p) => p.id === args.playlistId);
+        if (pl && !pl.wallpaperIds.includes(args.wallpaperId!)) {
+          pl.wallpaperIds.push(args.wallpaperId!);
+        }
+      });
+      msg = 'Added wallpaper to playlist.';
+    } else if (args.action === 'remove_item' && args.playlistId && args.wallpaperId) {
+      stateStore.save((draft) => {
+        const pl = draft.playlists.find((p) => p.id === args.playlistId);
+        if (pl) {
+          pl.wallpaperIds = pl.wallpaperIds.filter((id) => id !== args.wallpaperId);
+        }
+      });
+      msg = 'Removed wallpaper from playlist.';
+    } else {
+      return { isError: true, content: [{ type: 'text', text: 'Invalid playlist operation.' }] };
+    }
+
+    return {
+      content: [{ type: 'text', text: msg }],
+      structuredContent: { message: msg, playlists: stateStore.get().playlists },
     };
   },
 );
@@ -704,7 +1353,8 @@ server.registerTool(
     _meta: APP_ONLY_META,
   },
   async (args) => {
-    const resolved = path.resolve(args.folderPath.trim());
+    const cleaned = args.folderPath.trim().replace(/^["']+|["']+$/g, '');
+    const resolved = path.resolve(cleaned);
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
       return {
         isError: true,
@@ -804,6 +1454,7 @@ server.registerTool(
 );
 
 async function main(): Promise<void> {
+  rotator.start();
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

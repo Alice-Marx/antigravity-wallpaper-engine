@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { findScenePkgFile } from './pkg-extractor.js';
 import type { WallpaperItem, WallpaperKind, WallpaperSource } from './types.js';
 
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.mkv', '.avi']);
@@ -233,6 +234,7 @@ export function ensureBuiltinWallpapers(pluginRoot: string): WallpaperItem[] {
       folderPath: dir,
       tags: spec.tags,
       fileSizeBytes: stat.size,
+      mtimeMs: stat.mtimeMs,
     });
   }
   return items;
@@ -452,8 +454,11 @@ function parseWallpaperEngineProject(
 
     const effectivePreview = previewPath ?? mediaPath;
     let fileSizeBytes: number | undefined;
+    let mtimeMs: number | undefined;
     try {
-      fileSizeBytes = fs.statSync(mediaPath).size;
+      const st = fs.statSync(mediaPath);
+      fileSizeBytes = st.size;
+      mtimeMs = st.mtimeMs;
     } catch {
       fileSizeBytes = undefined;
     }
@@ -468,11 +473,13 @@ function parseWallpaperEngineProject(
       source,
       kind,
       animatedCapable,
+      hasScenePkg: Boolean(findScenePkgFile(projectDir)),
       mediaPath,
       previewPath: effectivePreview,
       folderPath: projectDir,
       tags,
       fileSizeBytes,
+      mtimeMs,
       workshopId,
     };
   } catch {
@@ -592,8 +599,11 @@ function scanLocalFolder(folderPath: string, maxDepth = 3): WallpaperItem[] {
         }
 
         let fileSizeBytes: number | undefined;
+        let mtimeMs: number | undefined;
         try {
-          fileSizeBytes = fs.statSync(fullPath).size;
+          const st = fs.statSync(fullPath);
+          fileSizeBytes = st.size;
+          mtimeMs = st.mtimeMs;
         } catch {
           fileSizeBytes = undefined;
         }
@@ -609,6 +619,7 @@ function scanLocalFolder(folderPath: string, maxDepth = 3): WallpaperItem[] {
           folderPath: dir,
           tags: [ext.slice(1)],
           fileSizeBytes,
+          mtimeMs,
         });
       }
     }
@@ -616,6 +627,51 @@ function scanLocalFolder(folderPath: string, maxDepth = 3): WallpaperItem[] {
 
   walk(resolvedRoot, 0);
   return results;
+}
+
+export function buildSingleFileItem(filePath: string): WallpaperItem | null {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) return null;
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(resolved);
+  } catch {
+    return null;
+  }
+  if (!st.isFile()) return null;
+
+  const ext = path.extname(resolved).toLowerCase();
+  if (!SUPPORTED_LOCAL_EXTS.has(ext)) return null;
+
+  let kind: WallpaperKind = 'image';
+  let animatedCapable = false;
+  if (VIDEO_EXTS.has(ext)) {
+    kind = 'video';
+    animatedCapable = true;
+  } else if (ext === '.gif') {
+    kind = 'gif';
+    animatedCapable = true;
+  } else if (ext === '.svg') {
+    kind = 'svg';
+    animatedCapable = true;
+  } else if (ext === '.webp') {
+    kind = 'image';
+    animatedCapable = true;
+  }
+
+  return {
+    id: stableId('local', resolved),
+    title: path.basename(resolved, ext),
+    source: 'local',
+    kind,
+    animatedCapable,
+    mediaPath: resolved,
+    previewPath: resolved,
+    folderPath: path.dirname(resolved),
+    tags: [ext.slice(1), 'imported'],
+    fileSizeBytes: st.size,
+    mtimeMs: st.mtimeMs,
+  };
 }
 
 export interface ScanResult {
@@ -628,12 +684,21 @@ export function scanAllWallpapers(
   pluginRoot: string,
   customFolders: string[],
   steamPathsOverride: string[] = [],
+  customFiles: string[] = [],
+  importedDir?: string,
 ): ScanResult {
   const builtins = ensureBuiltinWallpapers(pluginRoot);
   const steamRoots = discoverSteamRoots(steamPathsOverride);
   const steamScan = scanWallpaperEngineDirs(steamRoots);
 
   const localItems: WallpaperItem[] = [];
+  if (importedDir && fs.existsSync(importedDir)) {
+    localItems.push(...scanLocalFolder(importedDir, 1));
+  }
+  for (const filePath of customFiles) {
+    const single = buildSingleFileItem(filePath);
+    if (single) localItems.push(single);
+  }
   for (const folder of customFolders) {
     localItems.push(...scanLocalFolder(folder));
   }

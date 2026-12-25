@@ -1,8 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ModeThemeState, SurfaceConfig } from './types.js';
+import type {
+  AppState,
+  ModeThemeState,
+  RotationConfig,
+  SurfaceConfig,
+  SurfaceFilters,
+} from './types.js';
 
-function emptySurface(defaultOpacity: number): SurfaceConfig {
+export function defaultFilters(isChat: boolean): SurfaceFilters {
+  return {
+    blur: isChat ? 0 : 0,
+    brightness: isChat ? -0.05 : 0,
+    saturation: 1,
+    vignette: false,
+  };
+}
+
+function emptySurface(defaultOpacity: number, isChat: boolean): SurfaceConfig {
   return {
     wallpaperId: null,
     wallpaperTitle: null,
@@ -10,43 +25,82 @@ function emptySurface(defaultOpacity: number): SurfaceConfig {
     opacity: defaultOpacity,
     rendering: 'auto',
     animated: true,
+    filters: defaultFilters(isChat),
   };
 }
 
-function defaultModeState(): ModeThemeState {
+function defaultModeState(isLight: boolean): ModeThemeState {
   return {
-    home: emptySurface(0.95),
-    chat: emptySurface(0.28),
+    home: emptySurface(isLight ? 0.9 : 0.94, false),
+    chat: emptySurface(isLight ? 0.2 : 0.26, true),
     chatColumnOverlay: 'none',
-    chatColumnOpacity: 0.22,
+    chatColumnOpacity: 0.24,
+    themeStyle: 'adaptive',
+    glassOpacity: 0.84,
     adaptivePalette: true,
     accentHex: null,
     paletteSeedSource: null,
   };
 }
 
+function defaultRotation(): RotationConfig {
+  return {
+    enabled: false,
+    paused: false,
+    intervalMinutes: 15,
+    order: 'random',
+    playlistId: 'favorites',
+    surface: 'both',
+    mode: 'dark',
+    lastRotatedAt: null,
+    nextRotateAt: null,
+  };
+}
+
 export function createDefaultState(): AppState {
   return {
+    language: 'auto',
     customFolders: [],
+    customFiles: [],
     steamPathsOverride: [],
     favorites: [],
+    playlists: [],
+    rotation: defaultRotation(),
     activeMode: 'dark',
-    dark: defaultModeState(),
-    light: {
-      ...defaultModeState(),
-      home: emptySurface(0.9),
-      chat: emptySurface(0.2),
-    },
+    dark: defaultModeState(false),
+    light: defaultModeState(true),
     videoOptions: {
       durationSec: 5,
       fps: 12,
       maxWidth: 960,
       quality: 72,
       startSec: 0,
+      crossfadeLoop: true,
+      extractScenePkg: true,
     },
     presets: [],
     playlistIndex: 0,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+function mergeSurface(base: SurfaceConfig, incoming?: Partial<SurfaceConfig>): SurfaceConfig {
+  return {
+    ...base,
+    ...(incoming ?? {}),
+    filters: {
+      ...base.filters,
+      ...(incoming?.filters ?? {}),
+    },
+  };
+}
+
+function mergeModeState(base: ModeThemeState, incoming?: Partial<ModeThemeState>): ModeThemeState {
+  return {
+    ...base,
+    ...(incoming ?? {}),
+    home: mergeSurface(base.home, incoming?.home),
+    chat: mergeSurface(base.chat, incoming?.chat),
   };
 }
 
@@ -70,25 +124,22 @@ export class StateStore {
       return {
         ...defaults,
         ...raw,
-        dark: {
-          ...defaults.dark,
-          ...(raw.dark ?? {}),
-          home: { ...defaults.dark.home, ...(raw.dark?.home ?? {}) },
-          chat: { ...defaults.dark.chat, ...(raw.dark?.chat ?? {}) },
-        },
-        light: {
-          ...defaults.light,
-          ...(raw.light ?? {}),
-          home: { ...defaults.light.home, ...(raw.light?.home ?? {}) },
-          chat: { ...defaults.light.chat, ...(raw.light?.chat ?? {}) },
+        language: raw.language === 'zh' || raw.language === 'en' ? raw.language : 'auto',
+        dark: mergeModeState(defaults.dark, raw.dark),
+        light: mergeModeState(defaults.light, raw.light),
+        rotation: {
+          ...defaults.rotation,
+          ...(raw.rotation ?? {}),
         },
         videoOptions: {
           ...defaults.videoOptions,
           ...(raw.videoOptions ?? {}),
         },
         customFolders: Array.isArray(raw.customFolders) ? raw.customFolders : [],
+        customFiles: Array.isArray(raw.customFiles) ? raw.customFiles : [],
         steamPathsOverride: Array.isArray(raw.steamPathsOverride) ? raw.steamPathsOverride : [],
         favorites: Array.isArray(raw.favorites) ? raw.favorites : [],
+        playlists: Array.isArray(raw.playlists) ? raw.playlists : [],
         presets: Array.isArray(raw.presets) ? raw.presets : [],
       };
     } catch {

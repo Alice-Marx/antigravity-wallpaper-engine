@@ -3,6 +3,27 @@ export type WallpaperKind = 'video' | 'gif' | 'image' | 'svg' | 'scene' | 'web';
 export type ThemeMode = 'dark' | 'light';
 export type SurfaceTarget = 'home' | 'chat' | 'both';
 export type RenderingMode = 'auto' | 'pixelated';
+export type UiLanguage = 'auto' | 'zh' | 'en';
+export type WallpaperSort = 'default' | 'name-asc' | 'name-desc' | 'size-desc' | 'newest' | 'favorites';
+
+export type ThemeBaseStyle =
+  | 'adaptive'
+  | 'liquid-glass'
+  | 'tokyo-night'
+  | 'catppuccin'
+  | 'nord'
+  | 'vesper'
+  | 'sakura-light';
+
+export type ChatColumnOverlay =
+  | 'none'
+  | 'aurora'
+  | 'stars'
+  | 'sakura'
+  | 'rain'
+  | 'snow'
+  | 'fireflies'
+  | 'cyber';
 
 export interface WallpaperItem {
   id: string;
@@ -10,6 +31,7 @@ export interface WallpaperItem {
   source: WallpaperSource;
   kind: WallpaperKind;
   animatedCapable: boolean;
+  hasScenePkg?: boolean;
   /** Primary file to render/convert (video, gif, image, svg, or scene preview) */
   mediaPath: string;
   /** Static fallback image path (e.g. preview.jpg) */
@@ -17,7 +39,19 @@ export interface WallpaperItem {
   folderPath: string;
   tags: string[];
   fileSizeBytes?: number;
+  mtimeMs?: number;
   workshopId?: string;
+}
+
+export interface SurfaceFilters {
+  /** Gaussian blur sigma: 0 (sharp) to 20 (strong frosted glass) */
+  blur: number;
+  /** Brightness adjustment: -0.45 (dimmer) to +0.25 (brighter) */
+  brightness: number;
+  /** Saturation multiplier: 0.2 to 1.8 (1.0 = original) */
+  saturation: number;
+  /** Subtle cinematic dark vignette around edges */
+  vignette: boolean;
 }
 
 export interface SurfaceConfig {
@@ -27,6 +61,7 @@ export interface SurfaceConfig {
   opacity: number;
   rendering: RenderingMode;
   animated: boolean;
+  filters: SurfaceFilters;
 }
 
 export interface VideoConvertOptions {
@@ -35,16 +70,43 @@ export interface VideoConvertOptions {
   maxWidth: number;
   quality: number;
   startSec: number;
+  /** Blend end frames into start frames for a seamless loop */
+  crossfadeLoop: boolean;
+  /** Automatically unpack HD background from Steam scene.pkg when available */
+  extractScenePkg: boolean;
 }
 
 export interface ModeThemeState {
   home: SurfaceConfig;
   chat: SurfaceConfig;
-  chatColumnOverlay: 'none' | 'aurora' | 'stars' | 'sakura' | 'cyber';
+  chatColumnOverlay: ChatColumnOverlay;
   chatColumnOpacity: number;
+  themeStyle: ThemeBaseStyle;
+  /** Controls transparency of cards and sidebar (0.35 = ultra liquid glass, 0.96 = solid) */
+  glassOpacity: number;
   adaptivePalette: boolean;
   accentHex: string | null;
   paletteSeedSource: string | null;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  wallpaperIds: string[];
+  createdAt: string;
+}
+
+export interface RotationConfig {
+  enabled: boolean;
+  paused: boolean;
+  intervalMinutes: number;
+  order: 'sequential' | 'random';
+  /** 'all' | 'favorites' | playlist id */
+  playlistId: string;
+  surface: SurfaceTarget;
+  mode: ThemeMode;
+  lastRotatedAt: string | null;
+  nextRotateAt: string | null;
 }
 
 export interface SavedPreset {
@@ -58,9 +120,13 @@ export interface SavedPreset {
 }
 
 export interface AppState {
+  language: UiLanguage;
   customFolders: string[];
+  customFiles: string[];
   steamPathsOverride: string[];
   favorites: string[];
+  playlists: Playlist[];
+  rotation: RotationConfig;
   activeMode: ThemeMode;
   dark: ModeThemeState;
   light: ModeThemeState;

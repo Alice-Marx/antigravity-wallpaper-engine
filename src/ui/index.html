@@ -18,44 +18,50 @@
             </svg>
           </div>
           <div>
-            <h1>Wallpaper Engine</h1>
+            <div class="title-row">
+              <h1>Wallpaper Engine</h1>
+              <span class="ver-pill">v2.0</span>
+              <span id="rotation-pill" class="rot-pill hidden"></span>
+            </div>
             <p class="subtitle" id="status-subtitle">Loading wallpaper library…</p>
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-next" class="btn btn-secondary" title="Next wallpaper">Next</button>
-          <button id="btn-random" class="btn btn-secondary" title="Random wallpaper">Shuffle</button>
-          <button id="btn-rescan" class="btn btn-secondary" title="Rescan folders">Rescan</button>
+          <button id="btn-lang" class="btn btn-secondary btn-sm" title="Switch language">中 / EN</button>
+          <button id="btn-next" class="btn btn-secondary btn-sm" data-i18n="next">Next</button>
+          <button id="btn-random" class="btn btn-secondary btn-sm" data-i18n="shuffle">Shuffle</button>
+          <button id="btn-rescan" class="btn btn-secondary btn-sm" data-i18n="rescan">Rescan</button>
         </div>
       </header>
 
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="browse" role="tab">Wallpapers</button>
-        <button class="tab" data-tab="appearance" role="tab">Appearance &amp; Video</button>
-        <button class="tab" data-tab="library" role="tab">Sources &amp; Presets</button>
+        <button class="tab active" data-tab="browse" data-i18n="tabBrowse" role="tab">Wallpapers</button>
+        <button class="tab" data-tab="appearance" data-i18n="tabAppearance" role="tab">Visuals &amp; Filters</button>
+        <button class="tab" data-tab="playlists" data-i18n="tabPlaylists" role="tab">Playlists &amp; Rotation</button>
+        <button class="tab" data-tab="library" data-i18n="tabLibrary" role="tab">Sources &amp; Import</button>
       </nav>
 
       <!-- Active Status Banner -->
       <section class="active-bar" id="active-bar">
         <div class="active-slots">
           <div class="slot-pill">
-            <span class="slot-label">Mode</span>
+            <span class="slot-label" data-i18n="mode">Mode</span>
             <div class="segmented" id="mode-switch">
-              <button data-mode="dark" class="active">Dark</button>
-              <button data-mode="light">Light</button>
+              <button data-mode="dark" class="active" data-i18n="dark">Dark</button>
+              <button data-mode="light" data-i18n="light">Light</button>
             </div>
           </div>
           <div class="slot-pill">
-            <span class="slot-label">Apply To</span>
+            <span class="slot-label" data-i18n="applyTo">Apply To</span>
             <div class="segmented" id="surface-switch">
-              <button data-surface="both" class="active">Both</button>
-              <button data-surface="home">Home</button>
-              <button data-surface="chat">Chat</button>
+              <button data-surface="both" class="active" data-i18n="both">Both</button>
+              <button data-surface="home" data-i18n="home">Home</button>
+              <button data-surface="chat" data-i18n="chat">Chat</button>
             </div>
           </div>
           <div class="slot-summary" id="slot-summary"></div>
         </div>
-        <button id="btn-clear" class="btn btn-ghost btn-sm">Clear</button>
+        <button id="btn-clear" class="btn btn-ghost btn-sm" data-i18n="clear">Clear</button>
       </section>
 
       <!-- TAB 1: BROWSE -->
@@ -63,152 +69,335 @@
         <div class="filters">
           <input id="search-input" type="search" placeholder="Search wallpapers, tags, workshop ID…" />
           <div class="filter-chips" id="source-chips">
-            <button class="chip active" data-source="all">All</button>
-            <button class="chip" data-source="steam">Steam</button>
-            <button class="chip" data-source="local">Local</button>
-            <button class="chip" data-source="builtin">Built-in</button>
-            <button class="chip" data-source="favorites">★ Favorites</button>
+            <button class="chip active" data-source="all" data-i18n="srcAll">All</button>
+            <button class="chip" data-source="steam" data-i18n="srcSteam">Steam</button>
+            <button class="chip" data-source="local" data-i18n="srcLocal">Local</button>
+            <button class="chip" data-source="builtin" data-i18n="srcBuiltin">Built-in</button>
+            <button class="chip" data-source="favorites" data-i18n="srcFav">★ Favorites</button>
           </div>
           <select id="kind-filter" aria-label="Filter by type">
-            <option value="all">All types</option>
-            <option value="video">Video</option>
-            <option value="scene">Scene</option>
+            <option value="all" data-i18n="kindAll">All types</option>
+            <option value="video" data-i18n="kindVideo">Video</option>
+            <option value="scene" data-i18n="kindScene">Scene (.pkg)</option>
             <option value="gif">GIF</option>
-            <option value="image">Image</option>
-            <option value="svg">Animated SVG</option>
+            <option value="image" data-i18n="kindImage">Image</option>
+            <option value="svg" data-i18n="kindSvg">Animated SVG</option>
+          </select>
+          <select id="sort-select" aria-label="Sort wallpapers">
+            <option value="default" data-i18n="sortDefault">Sort: Default</option>
+            <option value="name-asc" data-i18n="sortNameAsc">Name A → Z</option>
+            <option value="name-desc" data-i18n="sortNameDesc">Name Z → A</option>
+            <option value="size-desc" data-i18n="sortSize">Largest first</option>
+            <option value="newest" data-i18n="sortNewest">Newest modified</option>
+            <option value="favorites" data-i18n="sortFav">Favorites first</option>
+          </select>
+          <select id="playlist-filter" aria-label="Filter by playlist">
+            <option value="all" data-i18n="plAll">All playlists</option>
           </select>
         </div>
 
+        <div id="tag-bar" class="tag-bar hidden"></div>
+
         <div id="wallpaper-grid" class="grid"></div>
         <div id="empty-state" class="empty-state hidden">
-          <p>No wallpapers matched this filter.</p>
-          <p class="muted">Add a local folder in <strong>Sources &amp; Presets</strong> or install Steam Wallpaper Engine items.</p>
+          <p data-i18n="emptyTitle">No wallpapers matched this filter.</p>
+          <p class="muted" data-i18n="emptyHint">Adjust filters or add folders / files under Sources &amp; Import.</p>
         </div>
 
         <div class="pagination" id="pagination">
-          <button id="btn-prev-page" class="btn btn-secondary btn-sm">Previous</button>
+          <button id="btn-prev-page" class="btn btn-secondary btn-sm" data-i18n="prev">Previous</button>
           <span id="page-info" class="muted">Page 1 / 1</span>
-          <button id="btn-next-page" class="btn btn-secondary btn-sm">Next</button>
+          <button id="btn-next-page" class="btn btn-secondary btn-sm" data-i18n="nextPage">Next</button>
         </div>
       </main>
 
-      <!-- TAB 2: APPEARANCE & VIDEO -->
+      <!-- TAB 2: VISUALS & FILTERS -->
       <section id="tab-appearance" class="tab-panel">
         <div class="settings-grid">
+          <!-- Liquid Glass & Theme Style -->
           <div class="card">
-            <h3>Surface Opacity &amp; Rendering</h3>
-            <div class="control-row">
-              <label for="home-opacity">Home Opacity <span id="home-opacity-val">94%</span></label>
-              <input id="home-opacity" type="range" min="10" max="100" value="94" />
-            </div>
-            <div class="control-row">
-              <label for="chat-opacity">Chat Opacity <span id="chat-opacity-val">24%</span></label>
-              <input id="chat-opacity" type="range" min="5" max="100" value="24" />
-            </div>
+            <h3 data-i18n="cardGlass">Liquid Glass &amp; Theme Style</h3>
             <div class="control-row inline">
-              <label for="rendering-select">Image Rendering</label>
-              <select id="rendering-select">
-                <option value="auto">Smooth (Auto)</option>
-                <option value="pixelated">Pixel Art (Pixelated)</option>
-              </select>
-            </div>
-            <div class="control-row inline">
-              <label for="overlay-select">Chat Column Accent Overlay</label>
-              <select id="overlay-select">
-                <option value="none">None</option>
-                <option value="aurora">Aurora Edge Glow</option>
-                <option value="stars">Starfield Frame</option>
-                <option value="sakura">Sakura Soft Edge</option>
-                <option value="cyber">Cyber Neon Rails</option>
+              <label for="theme-style-select" data-i18n="themeStyle">Palette Base</label>
+              <select id="theme-style-select">
+                <option value="adaptive" data-i18n="styleAdaptive">Adaptive (From Wallpaper)</option>
+                <option value="liquid-glass" data-i18n="styleGlass">Liquid Glass (Translucent)</option>
+                <option value="tokyo-night">Tokyo Night</option>
+                <option value="catppuccin">Catppuccin</option>
+                <option value="nord">Nord</option>
+                <option value="vesper">Vesper</option>
+                <option value="sakura-light">Sakura Light</option>
               </select>
             </div>
             <div class="control-row">
-              <label for="overlay-opacity">Overlay Opacity <span id="overlay-opacity-val">22%</span></label>
-              <input id="overlay-opacity" type="range" min="5" max="80" value="22" />
+              <label for="glass-opacity"><span data-i18n="glassOpacity">Card &amp; Sidebar Opacity</span> <span id="glass-opacity-val">84%</span></label>
+              <input id="glass-opacity" type="range" min="35" max="98" value="84" />
             </div>
-          </div>
-
-          <div class="card">
-            <h3>Adaptive Palette</h3>
             <div class="control-row inline">
-              <label for="adaptive-toggle">Extract UI colors from wallpaper</label>
+              <label for="adaptive-toggle" data-i18n="adaptiveColor">Extract accent color from wallpaper</label>
               <input id="adaptive-toggle" type="checkbox" checked />
             </div>
             <div class="control-row inline">
-              <label for="accent-color">Custom Accent Color</label>
+              <label for="accent-color" data-i18n="customAccent">Custom Accent Color</label>
               <div class="color-picker-wrap">
                 <input id="accent-color" type="color" value="#38bdf8" />
-                <button id="btn-reset-accent" class="btn btn-ghost btn-sm">Auto</button>
+                <button id="btn-reset-accent" class="btn btn-ghost btn-sm" data-i18n="auto">Auto</button>
               </div>
             </div>
-            <p class="hint">
-              Changes update the <strong>Wallpaper Engine</strong> theme preset automatically. Select it once in
-              <em>Settings → Appearance → Preset</em>.
-            </p>
-          </div>
-
-          <div class="card">
-            <h3>Video &amp; GIF → Animated WebP</h3>
             <div class="control-row inline">
-              <label for="animated-toggle">Convert video/GIF to looping animated WebP</label>
-              <input id="animated-toggle" type="checkbox" checked />
+              <label for="overlay-select" data-i18n="svgOverlay">Animated SVG Atmosphere</label>
+              <select id="overlay-select">
+                <option value="none" data-i18n="ovNone">None</option>
+                <option value="aurora" data-i18n="ovAurora">Aurora Edge Glow</option>
+                <option value="stars" data-i18n="ovStars">Starfield Frame</option>
+                <option value="sakura" data-i18n="ovSakura">Falling Sakura</option>
+                <option value="rain" data-i18n="ovRain">Gentle Rain</option>
+                <option value="snow" data-i18n="ovSnow">Drifting Snow</option>
+                <option value="fireflies" data-i18n="ovFireflies">Warm Fireflies</option>
+                <option value="cyber" data-i18n="ovCyber">Cyber Scanlines</option>
+              </select>
             </div>
             <div class="control-row">
-              <label for="video-duration">Loop Duration <span id="video-duration-val">5s</span></label>
+              <label for="overlay-opacity"><span data-i18n="overlayOpacity">Atmosphere Opacity</span> <span id="overlay-opacity-val">24%</span></label>
+              <input id="overlay-opacity" type="range" min="5" max="85" value="24" />
+            </div>
+          </div>
+
+          <!-- Home Surface Filters -->
+          <div class="card">
+            <h3 data-i18n="cardHomeFilters">Home Surface Filters</h3>
+            <div class="control-row">
+              <label for="home-opacity"><span data-i18n="opacity">Opacity</span> <span id="home-opacity-val">94%</span></label>
+              <input id="home-opacity" type="range" min="10" max="100" value="94" />
+            </div>
+            <div class="control-row">
+              <label for="home-blur"><span data-i18n="blur">Frosted Blur</span> <span id="home-blur-val">0</span></label>
+              <input id="home-blur" type="range" min="0" max="20" step="1" value="0" />
+            </div>
+            <div class="control-row">
+              <label for="home-bright"><span data-i18n="brightness">Dim / Brightness</span> <span id="home-bright-val">0%</span></label>
+              <input id="home-bright" type="range" min="-45" max="25" step="5" value="0" />
+            </div>
+            <div class="control-row">
+              <label for="home-sat"><span data-i18n="saturation">Saturation</span> <span id="home-sat-val">100%</span></label>
+              <input id="home-sat" type="range" min="20" max="180" step="5" value="100" />
+            </div>
+            <div class="control-row inline">
+              <label for="home-vignette" data-i18n="vignette">Cinematic Vignette</label>
+              <input id="home-vignette" type="checkbox" />
+            </div>
+            <div class="control-row inline">
+              <label for="rendering-select" data-i18n="rendering">Image Rendering</label>
+              <select id="rendering-select">
+                <option value="auto" data-i18n="renderAuto">Smooth (Auto)</option>
+                <option value="pixelated" data-i18n="renderPixel">Pixel Art (Pixelated)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Chat Surface Filters -->
+          <div class="card">
+            <div class="card-header-row">
+              <h3 data-i18n="cardChatFilters">Chat Surface Filters</h3>
+              <button id="btn-chat-readable" class="btn btn-ghost btn-sm" data-i18n="presetReadable">Readable Glass</button>
+            </div>
+            <div class="control-row">
+              <label for="chat-opacity"><span data-i18n="opacity">Opacity</span> <span id="chat-opacity-val">26%</span></label>
+              <input id="chat-opacity" type="range" min="5" max="100" value="26" />
+            </div>
+            <div class="control-row">
+              <label for="chat-blur"><span data-i18n="blur">Frosted Blur</span> <span id="chat-blur-val">0</span></label>
+              <input id="chat-blur" type="range" min="0" max="20" step="1" value="0" />
+            </div>
+            <div class="control-row">
+              <label for="chat-bright"><span data-i18n="brightness">Dim / Brightness</span> <span id="chat-bright-val">-5%</span></label>
+              <input id="chat-bright" type="range" min="-45" max="25" step="5" value="-5" />
+            </div>
+            <div class="control-row">
+              <label for="chat-sat"><span data-i18n="saturation">Saturation</span> <span id="chat-sat-val">100%</span></label>
+              <input id="chat-sat" type="range" min="20" max="180" step="5" value="100" />
+            </div>
+            <div class="control-row inline">
+              <label for="chat-vignette" data-i18n="vignette">Cinematic Vignette</label>
+              <input id="chat-vignette" type="checkbox" />
+            </div>
+          </div>
+
+          <!-- Video & Scene .pkg Pipeline -->
+          <div class="card">
+            <h3 data-i18n="cardVideo">Video WebP &amp; Scene .pkg</h3>
+            <div class="control-row inline">
+              <label for="pkg-toggle" data-i18n="extractPkg">Unpack HD textures from Scene .pkg</label>
+              <input id="pkg-toggle" type="checkbox" checked />
+            </div>
+            <div class="control-row inline">
+              <label for="animated-toggle" data-i18n="animatedWebp">Convert video/GIF to animated WebP</label>
+              <input id="animated-toggle" type="checkbox" checked />
+            </div>
+            <div class="control-row inline">
+              <label for="crossfade-toggle" data-i18n="crossfadeLoop">Seamless crossfade video loop</label>
+              <input id="crossfade-toggle" type="checkbox" checked />
+            </div>
+            <div class="control-row">
+              <label for="video-duration"><span data-i18n="loopDuration">Loop Duration</span> <span id="video-duration-val">5s</span></label>
               <input id="video-duration" type="range" min="2" max="10" step="1" value="5" />
             </div>
             <div class="control-row">
-              <label for="video-fps">Frame Rate <span id="video-fps-val">12 fps</span></label>
+              <label for="video-fps"><span data-i18n="fps">Frame Rate</span> <span id="video-fps-val">12 fps</span></label>
               <input id="video-fps" type="range" min="6" max="20" step="1" value="12" />
             </div>
             <div class="control-row">
-              <label for="video-width">Max Width <span id="video-width-val">960 px</span></label>
+              <label for="video-width"><span data-i18n="maxWidth">Max Width</span> <span id="video-width-val">960 px</span></label>
               <input id="video-width" type="range" min="512" max="1440" step="64" value="960" />
             </div>
             <div class="control-row">
-              <label for="video-start">Clip Start Offset <span id="video-start-val">0s</span></label>
-              <input id="video-start" type="range" min="0" max="30" step="1" value="0" />
+              <label for="video-start"><span data-i18n="clipStart">Clip Start Offset</span> <span id="video-start-val">0s</span></label>
+              <input id="video-start" type="range" min="0" max="60" step="1" value="0" />
             </div>
-            <p class="hint" id="ffmpeg-hint">FFmpeg status checking…</p>
+            <p class="hint" id="ffmpeg-hint">Checking FFmpeg…</p>
           </div>
         </div>
 
         <div class="save-bar">
-          <button id="btn-save-appearance" class="btn btn-primary">Save &amp; Hot-Reload Theme</button>
+          <button id="btn-save-appearance" class="btn btn-primary" data-i18n="saveAppearance">Save, Re-bake Filters &amp; Hot-Reload</button>
         </div>
       </section>
 
-      <!-- TAB 3: SOURCES & PRESETS -->
-      <section id="tab-library" class="tab-panel">
+      <!-- TAB 3: PLAYLISTS & ROTATION -->
+      <section id="tab-playlists" class="tab-panel">
         <div class="settings-grid">
           <div class="card">
-            <h3>Detected Steam Wallpaper Engine Paths</h3>
-            <ul id="steam-dirs-list" class="path-list"></ul>
-            <p class="hint">
-              Automatically scans <code>libraryfolders.vdf</code> for Steam Workshop ID <code>431960</code> and default projects.
-            </p>
+            <h3 data-i18n="cardRotation">Scheduled Auto-Rotation</h3>
+            <div class="control-row inline">
+              <label for="rot-enabled" data-i18n="rotEnabled">Enable scheduled rotation</label>
+              <input id="rot-enabled" type="checkbox" />
+            </div>
+            <div class="control-row inline">
+              <label for="rot-interval" data-i18n="rotInterval">Interval</label>
+              <select id="rot-interval">
+                <option value="1">1 min</option>
+                <option value="5">5 min</option>
+                <option value="15" selected>15 min</option>
+                <option value="30">30 min</option>
+                <option value="60">60 min</option>
+              </select>
+            </div>
+            <div class="control-row inline">
+              <label for="rot-order" data-i18n="rotOrder">Order</label>
+              <select id="rot-order">
+                <option value="random" data-i18n="rotRandom">Random Shuffle</option>
+                <option value="sequential" data-i18n="rotSeq">Sequential</option>
+              </select>
+            </div>
+            <div class="control-row inline">
+              <label for="rot-playlist" data-i18n="rotPool">Playlist Source</label>
+              <select id="rot-playlist"></select>
+            </div>
+            <div class="control-row inline">
+              <label for="rot-surface" data-i18n="applyTo">Apply To</label>
+              <select id="rot-surface">
+                <option value="both" data-i18n="both">Both</option>
+                <option value="home" data-i18n="home">Home</option>
+                <option value="chat" data-i18n="chat">Chat</option>
+              </select>
+            </div>
+            <div class="rot-actions">
+              <button id="btn-save-rotation" class="btn btn-primary btn-sm" data-i18n="saveRotation">Save Schedule</button>
+              <button id="btn-pause-rotation" class="btn btn-secondary btn-sm" data-i18n="pause">Pause</button>
+            </div>
+            <p class="hint" id="rot-status-hint"></p>
           </div>
 
           <div class="card">
-            <h3>Custom Local Wallpaper Folders</h3>
+            <h3 data-i18n="cardPlaylists">Custom Playlists</h3>
+            <p class="hint" data-i18n="playlistHint">Create themed playlists, then add wallpapers from any preview modal.</p>
             <div class="inline-form">
-              <input id="folder-input" type="text" placeholder="e.g. D:\Wallpapers or C:\Users\...\Pictures" />
-              <button id="btn-add-folder" class="btn btn-primary btn-sm">Add Folder</button>
+              <input id="playlist-name-input" type="text" placeholder="e.g. Late Night Coding, Anime 4K" />
+              <button id="btn-create-playlist" class="btn btn-primary btn-sm" data-i18n="create">Create</button>
+            </div>
+            <ul id="playlists-list" class="path-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SOURCES & IMPORT -->
+      <section id="tab-library" class="tab-panel">
+        <div class="settings-grid">
+          <div class="card">
+            <h3 data-i18n="cardImport">Quick Single-File Import</h3>
+            <p class="hint" data-i18n="importHint">Paste any local image/video/GIF/SVG path (quotes auto-stripped) or drop a file below.</p>
+            <div class="inline-form">
+              <input id="import-path-input" type="text" placeholder="e.g. D:\Wallpapers\cyber.mp4" />
+              <button id="btn-import-path" class="btn btn-primary btn-sm" data-i18n="importBtn">Import</button>
+            </div>
+            <label class="checkbox-inline">
+              <input id="import-apply-toggle" type="checkbox" checked />
+              <span data-i18n="importApplyNow">Apply immediately after import</span>
+            </label>
+            <div id="dropzone" class="dropzone" tabindex="0">
+              <input id="file-picker" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.mp4,.webm,.mov" hidden />
+              <p data-i18n="dropHint">Drop image / SVG / short clip here (≤ 6 MiB) or click to pick</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 data-i18n="cardSteam">Detected Steam Wallpaper Engine Paths</h3>
+            <ul id="steam-dirs-list" class="path-list"></ul>
+            <p class="hint" data-i18n="steamHint">Auto-scans Windows registry &amp; libraryfolders.vdf for Workshop ID 431960.</p>
+          </div>
+
+          <div class="card">
+            <h3 data-i18n="cardFolders">Custom Local Wallpaper Folders</h3>
+            <div class="inline-form">
+              <input id="folder-input" type="text" placeholder="e.g. D:\Wallpapers" />
+              <button id="btn-add-folder" class="btn btn-primary btn-sm" data-i18n="addFolder">Add Folder</button>
             </div>
             <ul id="custom-folders-list" class="path-list"></ul>
           </div>
 
           <div class="card">
-            <h3>Saved Theme Presets</h3>
-            <p class="hint">Snapshot your active wallpaper + palette as a standalone selectable Antigravity theme preset.</p>
+            <h3 data-i18n="cardPresets">Saved Theme Presets</h3>
+            <p class="hint" data-i18n="presetHint">Snapshot your active wallpaper, filters &amp; palette as an independent Antigravity theme preset.</p>
             <div class="inline-form">
-              <input id="preset-name-input" type="text" placeholder="Preset name (e.g. Midnight Cyber)" />
-              <button id="btn-save-preset" class="btn btn-primary btn-sm">Save Current</button>
+              <input id="preset-name-input" type="text" placeholder="e.g. Midnight Cyber" />
+              <button id="btn-save-preset" class="btn btn-primary btn-sm" data-i18n="saveCurrent">Save Current</button>
             </div>
             <ul id="presets-list" class="path-list"></ul>
           </div>
         </div>
       </section>
+
+      <!-- HD LIGHTBOX PREVIEW MODAL -->
+      <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+        <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+        <div class="lightbox-dialog">
+          <div class="lightbox-header">
+            <div>
+              <h2 id="lb-title">Loading…</h2>
+              <p class="subtitle" id="lb-meta"></p>
+            </div>
+            <button id="lb-close" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+          </div>
+          <div class="lightbox-media" id="lb-media">
+            <div class="thumb-fallback">Loading HD preview…</div>
+          </div>
+          <div class="lightbox-details">
+            <div class="lb-tags" id="lb-tags"></div>
+            <div class="lb-path-row">
+              <code id="lb-path"></code>
+            </div>
+            <div class="lb-playlist-row" id="lb-playlist-row"></div>
+          </div>
+          <div class="lightbox-actions">
+            <button id="lb-apply-both" class="btn btn-primary btn-sm" data-i18n="apply">Apply</button>
+            <button id="lb-apply-home" class="btn btn-secondary btn-sm" data-i18n="home">Home</button>
+            <button id="lb-apply-chat" class="btn btn-secondary btn-sm" data-i18n="chat">Chat</button>
+            <button id="lb-fav" class="btn btn-secondary btn-sm">★</button>
+            <button id="lb-open-folder" class="btn btn-secondary btn-sm" data-i18n="openFolder">Open Folder</button>
+            <button id="lb-workshop" class="btn btn-ghost btn-sm hidden" data-i18n="steamPage">Steam Workshop ↗</button>
+          </div>
+        </div>
+      </div>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     </div>
