@@ -1,7 +1,7 @@
 {
   "name": "antigravity-wallpaper-engine",
   "displayName": "Wallpaper Engine",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Bring Steam Wallpaper Engine (with native .pkg/.tex HD unpacking) and local image/video/SVG wallpapers into Antigravity — featuring a bilingual visual studio, FFmpeg blur/color/crossfade filters, liquid glass themes, animated SVG overlays, and scheduled playlist rotation.",
   "author": {
     "name": "Alice-Marx",

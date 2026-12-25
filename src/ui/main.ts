@@ -95,6 +95,7 @@ interface StudioPayload {
     playlists: Playlist[];
     rotation: RotationConfig;
     videoOptions: {
+      enableAnimated: boolean;
       durationSec: number;
       fps: number;
       maxWidth: number;
@@ -702,7 +703,7 @@ function renderSettings(): void {
 
   // Video & pkg
   ($('pkg-toggle') as HTMLInputElement).checked = v.extractScenePkg !== false;
-  ($('animated-toggle') as HTMLInputElement).checked = ms.home.animated;
+  ($('animated-toggle') as HTMLInputElement).checked = v.enableAnimated !== false;
   ($('crossfade-toggle') as HTMLInputElement).checked = v.crossfadeLoop !== false;
   ($('video-duration') as HTMLInputElement).value = String(v.durationSec);
   $('video-duration-val').textContent = `${v.durationSec}s`;

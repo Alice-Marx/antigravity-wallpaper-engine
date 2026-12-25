@@ -264,7 +264,7 @@ function applyWallpaperItem(
 ): { message: string; accentHex: string | null; assetRelPath: string; sizeBytes: number; extractedFromPkg: boolean } {
   const st = stateStore.get();
   const modeState = st[opts.mode];
-  const useAnimated = opts.animated ?? modeState.home.animated;
+  const useAnimated = opts.animated ?? st.videoOptions.enableAnimated ?? true;
   const rendering = opts.rendering ?? modeState.home.rendering;
 
   let homePrepared: ReturnType<typeof prepareWallpaperAsset> | null = null;
@@ -472,7 +472,7 @@ const rotator = new AutoRotator(stateStore, (cfg) => {
 
 const server = new McpServer({
   name: 'antigravity-wallpaper-engine',
-  version: '2.0.0',
+  version: '2.0.1',
 });
 
 // UI Resource for MCP App
@@ -768,8 +768,9 @@ server.registerTool(
       modeState.chat.rendering = args.rendering;
     }
     if (args.animated !== undefined) {
-      modeState.home.animated = args.animated;
-      modeState.chat.animated = args.animated;
+      st.videoOptions.enableAnimated = args.animated;
+      homeNeedsRebake = true;
+      chatNeedsRebake = true;
     }
     if (args.chatColumnOverlay !== undefined) modeState.chatColumnOverlay = args.chatColumnOverlay;
     if (args.chatColumnOpacity !== undefined) modeState.chatColumnOpacity = args.chatColumnOpacity;
@@ -803,12 +804,13 @@ server.registerTool(
             homeItem,
             pluginRoot,
             `${args.mode}-home`,
-            modeState.home.animated,
+            st.videoOptions.enableAnimated,
             st.videoOptions,
             modeState.home.filters,
             pkgCacheDir,
           );
           modeState.home.assetRelPath = p.relPath;
+          modeState.home.animated = p.animated;
           rebakeNotes.push('Home re-baked');
         } catch {
           // keep previous asset
@@ -823,12 +825,13 @@ server.registerTool(
             chatItem,
             pluginRoot,
             `${args.mode}-chat`,
-            modeState.chat.animated,
+            st.videoOptions.enableAnimated,
             st.videoOptions,
             modeState.chat.filters,
             pkgCacheDir,
           );
           modeState.chat.assetRelPath = p.relPath;
+          modeState.chat.animated = p.animated;
           rebakeNotes.push('Chat re-baked');
         } catch {
           // keep previous asset

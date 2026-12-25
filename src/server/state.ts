@@ -70,6 +70,7 @@ export function createDefaultState(): AppState {
     dark: defaultModeState(false),
     light: defaultModeState(true),
     videoOptions: {
+      enableAnimated: true,
       durationSec: 5,
       fps: 12,
       maxWidth: 960,

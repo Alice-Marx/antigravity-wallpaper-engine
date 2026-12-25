@@ -65,6 +65,8 @@ export interface SurfaceConfig {
 }
 
 export interface VideoConvertOptions {
+  /** User preference: convert video/GIF wallpapers to looping animated WebP */
+  enableAnimated: boolean;
   durationSec: number;
   fps: number;
   maxWidth: number;
