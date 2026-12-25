@@ -1,39 +1,42 @@
-# Antigravity Wallpaper Engine
+# Antigravity Wallpaper & Theme Studio
 
 [中文](README.md) | English
 
-[![Version](https://img.shields.io/badge/version-2.2.0-blue)](package.json)
+[![Version](https://img.shields.io/badge/version-3.0.0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933)](package.json)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#requirements--compatibility)
 
-Bring your local **Steam Wallpaper Engine** Workshop library (with native `scene.pkg` / `.tex` 4K texture, video & audio extraction), custom image/video folders, and built-in animated SVGs into **Google Antigravity**'s Home and Chat views — managed through a bilingual MCP App studio with background wallpaper audio playback, FFmpeg framing & visual filters, seamless crossfade animated WebP loops, liquid glass palettes, animated SVG atmosphere overlays, and scheduled playlist rotation.
+An all-in-one **Wallpaper Engine & Theme Studio** built natively on **Google Antigravity**'s official Theme Plugin & MCP App APIs (zero host patching, zero launcher scripts). Includes a 4-language sidebar studio with **14 curated glass/ceramic/minimal theme skins**, a **4-tier frosted material matrix**, **live mini UI preview & 6-color custom editor**, plus **Steam Wallpaper Engine (`scene.pkg` 4K texture/video/audio extraction)**, **background wallpaper sound**, **FFmpeg focal framing & visual filters**, **scheduled playlists**, and an **interactive Starlight Companion**.
 
-![Wallpaper Engine Studio Preview](assets/studio-preview.jpg)
-*Wallpaper Engine Studio (MCP App) running inside Antigravity with mode/surface switches, filtering, and one-click apply.*
+![Wallpaper & Theme Studio Preview](assets/studio-preview.jpg)
+*Wallpaper & Theme Studio (MCP App) running natively inside Antigravity.*
 
 ---
 
-## What's Included in v2.0
+## What's New in v3.0
 
-1. **Steam Auto-Discovery + Native `scene.pkg` / `.tex` 4K Unpacker:**
-   - Reads Windows registry Steam paths and parses `libraryfolders.vdf` (both `steamapps/` and `config/`) across drives to discover Workshop ID `431960` and default projects; checks standard Steam roots on macOS/Linux.
-   - Pure-TypeScript `PKGV` + `TEXV/TEXB` unpacker (LZ4 decompression, streamed MP4 extraction, DXT1/DXT3/DXT5 DDS & RGBA8888 decoding) extracts native 4K/2K scene backgrounds and embedded videos instead of blurry thumbnail previews.
-2. **Background Wallpaper Audio Engine (`ffplay` audio-only loop):**
-   - Automatically detects audio tracks inside video wallpapers, project subfolders, and Steam `scene.pkg` archives, playing them headlessly (`-nodisp -vn`) in the background even after closing the studio panel (auto-stops cleanly on Antigravity exit).
-   - Includes a mini audio control bar (mute/unmute, 0–100% volume slider, active track display), auto track switching on wallpaper change, and optional custom fallback/override BGM audio.
-3. **FFmpeg Framing + Visual Filter Pipeline + Seamless Crossfade Video Loops:**
-   - 3 framing modes (`Cover`, `Full Frame + Soft Blur`, `Scaled Center Anti-Zoom`) plus recursive Web-wallpaper subfolder HD asset discovery to prevent low-res stretching and aggressive cropping.
-   - Independent **Gaussian Blur (`0–20`)**, **Brightness/Dim**, **Saturation**, and **Cinematic Vignette** for Home and Chat — including a one-click **Readable Glass** preset for Chat.
-   - Converts `.mp4` / `.webm` / `.mov` / `.gif` into looping animated `.webp` (`1280px` default width) with **seamless tail-to-head crossfade loops** and automatic multi-tier compression under Antigravity's 4 MiB limit.
-3. **Liquid Glass & 7 Theme Base Styles:**
-   - Combine any wallpaper with `Adaptive`, `Liquid Glass`, `Tokyo Night`, `Catppuccin`, `Nord`, `Vesper`, or `Sakura Light` palettes and fine-tune **Card & Sidebar Opacity (`35%–98%`)**, WCAG AA contrast checked.
-4. **7 Animated SVG Atmosphere Overlays (`chatColumn`):**
-   - Layer `Aurora`, `Starfield`, `Falling Sakura`, `Gentle Rain`, `Drifting Snow`, `Warm Fireflies`, or `Cyber Scanlines` over any wallpaper (respects `prefers-reduced-motion`).
-5. **Custom Playlists & Scheduled Auto-Rotation:**
-   - Create multiple playlists and rotate sequentially or randomly every `1 / 5 / 15 / 30 / 60` minutes with live countdown and one-click pause/resume.
-6. **Upgraded Bilingual Studio UX:**
-   - Instant `中 / EN` language toggle, **1280px HD Lightbox preview** (with probed resolution, duration, Steam Workshop link & playlist assignment), **top tag chips**, **6 sort modes**, **quick single-file path/drag-drop import**, and **one-click reveal in Explorer / Finder**.
+### 1. Theme Studio
+- **14 Curated Theme Skins** (WCAG AA contrast checked, mix-and-match with any wallpaper):
+  - **Frosted & Luminous:** `Crystal Glass`, `Velvet Night`, `Aurora Cosmos`, `Daylight Porcelain`, `Sakura Washi`
+  - **Minimal & Ceramic:** `Obsidian Slate`, `Warm Charcoal`, `Warm Alabaster`, `Ceramic Terracotta`, `Lilac Mint`
+  - **Classics & Dynamic:** `Tokyo Night`, `Catppuccin Mocha`, `Nord Frost`, `Vesper Noir`, `Adaptive (From Wallpaper)`, `Liquid Glass`
+- **Quick 4-Tier Matrix:** One-click toggles for **💎 Material (`Crystal / Velvet / Aurora / Porcelain`)**, **💧 Chat Blur (`0 / 4 / 8 / 14`)**, and **🌙 Chat Dim (`-20% / -10% / 0% / +10%`)**.
+- **Live Mini Antigravity Preview + Custom Editor:** Fine-tune 6 core colors + 4 syntax styles, **install a 9-theme standalone pack directly into `Settings → Appearance → Preset`**, and **export/import shareable Theme JSON**.
+- **6-Second Undo & Keyboard Shortcuts:** Instant Undo toast on wallpaper/theme changes; press `1–5` to switch studio tabs.
+
+### 2. Steam Wallpaper Engine & Local Wallpaper Engine
+- **Auto-Discovery + Native `scene.pkg` / `.tex` 4K Unpacker:** Reads Windows registry & `libraryfolders.vdf` for Workshop `431960`; pure-TypeScript `PKGV` + `TEXV/TEXB` unpacker (LZ4, streamed MP4 extraction, DXT1/3/5 DDS & RGBA8888 decoding) plus recursive Web-wallpaper subfolder HD asset discovery.
+- **Focal X/Y Framing + Fit Modes + FFmpeg Filters:** 3 framing modes (`Cover`, `Full Frame + Soft Blur`, `Scaled Center Anti-Zoom`), **Focal X / Focal Y alignment (`0–100%`)**, independent Home/Chat blur/dim/saturation/vignette, and **seamless 0.6s crossfade animated WebP loops** (`1280px` default width, auto-compressed under 4 MiB).
+- **7 Animated SVG Atmosphere Overlays (`chatColumn`):** Layer `Aurora`, `Starfield`, `Falling Sakura`, `Gentle Rain`, `Drifting Snow`, `Warm Fireflies`, or `Cyber Scanlines` over any wallpaper.
+
+### 3. Background Wallpaper Audio Engine
+- Automatically detects audio streams in video wallpapers, project subfolders, and Steam `scene.pkg` archives, playing headlessly (`ffplay -nodisp -vn -loop 0`) even after closing the studio panel (stops cleanly on Antigravity exit). Includes a mini audio bar, auto track switching on wallpaper change, and custom BGM/ambient sound support.
+
+### 4. Playlists, Auto-Rotation, 4-Language UI & Companion
+- **Playlists & Scheduler:** Custom themed playlists with `1 / 5 / 15 / 30 / 60` min sequential/random auto-rotation, live countdown pill, and pause/resume.
+- **4-Language UI & Rich Library UX:** Cycle `简中 / 繁中 / EN / 日本語`, 1280px HD Lightbox preview, top tag chips, 6 sort modes, single-file path/drag-drop import, and one-click Explorer/Finder reveal.
+- **✦ Starlight Pet Companion:** Collapsible original animated SVG companion inside the studio with tap reactions, WebAudio chimes, seasonal greetings, and a built-in **25-minute Focus Pomodoro**.
 
 ---
 
@@ -41,19 +44,15 @@ Bring your local **Steam Wallpaper Engine** Workshop library (with native `scene
 
 | Item | Details |
 | :--- | :--- |
-| **Host** | Google Antigravity (Theme Plugin + MCP Apps support) |
+| **Host** | Google Antigravity (Official Theme Plugin + MCP Apps; zero host injection or binary patching) |
 | **Runtime** | Node.js `>= 20` |
-| **Optional** | `ffmpeg` & `ffprobe` in `PATH` (enables animated WebP, filters, crossfade loops, thumbnails, and DDS/RGBA texture decoding; static images, embedded PNG/JPG `.tex`, and SVGs still work without it) |
+| **Optional** | Full `FFmpeg` (`ffmpeg`, `ffprobe`, `ffplay`) for animated WebP, filters, focal framing, thumbnails, and background sound; Theme Studio, static images & built-in SVGs work without it |
 | **Platforms** | Windows (end-to-end verified); macOS & Linux (cross-platform code paths included, pending direct testing) |
-| **Privacy** | 100% local execution — no wallpapers, file paths, or settings leave your machine |
+| **Privacy** | 100% local execution — no wallpapers, configs, or chats leave your machine |
 
 ---
 
 ## Quick Start
-
-### What Gets Modified
-- Installs the plugin bundle into `~/.gemini/config/plugins/antigravity-wallpaper-engine/` and stores state, thumbnails, imported files, and `.pkg` cache in Antigravity's per-plugin data directory.
-- Does not patch or inject scripts into the Antigravity host app.
 
 ### 1. Clone, Build, and Install
 
@@ -77,88 +76,42 @@ npm run install-plugin
 
 Expected output:
 ```text
-Built dist/server.cjs (870.0 KiB) and dist/app.html (369.8 KiB).
+Built dist/server.cjs (930.5 KiB) and dist/app.html (418.4 KiB).
 Installed Antigravity Wallpaper Engine plugin to:
   ~/.gemini/config/plugins/antigravity-wallpaper-engine
 ```
 
 ### 2. First-Time Activation (Once)
 
-1. Open **Settings → Appearance → Preset** and select **Wallpaper Engine** (or click **Apply** on the theme card inside **Customizations → Wallpaper Engine**).
-2. Open **Wallpaper Engine** from Antigravity's **left sidebar** or the **side pane `+` menu** (or ask the agent: *"Open Wallpaper Engine Studio"*).
-3. Click any thumbnail for an HD preview, or click **Apply / Home / Chat** for live hot-reload.
+1. Open **Settings → Appearance → Preset** and select **Wallpaper Engine** (or click **Install 9-Theme Pack** inside **Theme Studio** to pick standalone presets directly).
+2. Open **Wallpaper & Theme Studio** from the **left sidebar** or **side pane `+` menu** (or ask: *"Open Wallpaper & Theme Studio"*).
+3. Switch themes, materials, wallpapers, filters, or audio — everything hot-reloads live.
 
 ### 3. Revert or Uninstall
 
-- **Revert theme:** Select `Default` under **Settings → Appearance → Preset**.
-- **Uninstall:** Remove **Wallpaper Engine** from Customizations, or delete `~/.gemini/config/plugins/antigravity-wallpaper-engine/`.
+- **Revert:** Select `Default` under **Settings → Appearance → Preset**.
+- **Uninstall:** Remove the plugin from Customizations or delete `~/.gemini/config/plugins/antigravity-wallpaper-engine/`.
 
 ---
 
-## Chat Commands & Defaults
+## Chat Commands (MCP Tools)
 
-The bundled `wallpaper-engine` skill supports natural-language control:
+The bundled `wallpaper-engine` skill connects natural language to 23 registered MCP tools:
 
-- `"Open Wallpaper Engine Studio"` → `open_studio`
-- `"List my Steam Scene wallpapers sorted by size"` → `list_wallpapers`
+- `"Open Wallpaper & Theme Studio"` → `open_studio`
+- `"Switch to Crystal Glass theme and install the 9-theme pack"` → `apply_theme`
 - `"Set D:\Wallpapers\rain.mp4 as my Home animated wallpaper"` → `apply_wallpaper`
-- `"Use liquid-glass style with Chat blur 6, brightness -0.15, and rain overlay"` → `set_options`
+- `"Use contain-blur framing with focalX 35, chat blur 6, and falling sakura"` → `set_options`
 - `"Turn on wallpaper sound at 35% volume"` → `set_audio`
 - `"Enable random auto-rotation every 15 minutes from favorites"` → `set_rotation`
-- `"Shuffle to another wallpaper"` → `next_wallpaper`
-- `"Clear the chat wallpaper"` → `clear_wallpaper`
-
-Key defaults:
-
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `extractScenePkg` | `true` | Unpack native 4K/2K textures or embedded videos from Steam `scene.pkg` |
-| `crossfadeLoop` | `true` | `0.6s` tail-to-head seamless crossfade on animated WebP video loops |
-| `durationSec` / `fps` / `maxWidth` | `5s` / `12 fps` / `960 px` | Animated WebP defaults (auto-compressed under 4 MiB) |
-| `homeOpacity` / `chatOpacity` | `0.94` / `0.26` (Dark) | Independent Home & Chat opacity |
-| `themeStyle` / `glassOpacity` | `adaptive` / `0.84` | Palette base & card/sidebar translucency (`0.35–0.98`) |
+- `"Shuffle wallpaper"` / `"Clear chat wallpaper"` → `next_wallpaper` / `clear_wallpaper`
 
 ---
 
-## Known Limitations & Troubleshooting
+## Safety Boundaries & Limitations
 
-### Limitations
-- Antigravity renders native theme wallpapers as image/SVG layers without injecting WebGL or `<video>` DOM, so live interactive mouse/audio WebGL Scenes cannot run. For `scene` projects, the plugin extracts native 4K textures or embedded videos from `scene.pkg`; for `web` projects, it falls back to high-res previews.
-- Subject to Antigravity's native limits: `<= 4 MiB` per raster/animated WebP, `<= 512 KiB` per SVG, and up to 32 themes per plugin (2 active slots + up to 28 saved presets).
-
-### Troubleshooting
-- **Wallpaper did not appear after clicking Apply:** Confirm **Wallpaper Engine** is selected in **Settings → Appearance → Preset**.
-- **Steam wallpapers not detected:** For portable Steam installs without registry keys, add your Workshop folder (`...\steamapps\workshop\content\431960`) under **Sources & Import → Custom Local Wallpaper Folders** and click **Rescan**.
-- **Drag-and-drop file over 6 MiB:** Paste its local file path into the Quick Single-File Import input for zero-copy import.
-
----
-
-## Project Structure & Development
-
-```text
-antigravity-wallpaper-engine/
-├── plugin.json                      # Antigravity plugin manifest
-├── mcp_config.json                  # MCP Server configuration
-├── assets/
-│   ├── logo.svg                     # Plugin icon
-│   └── studio-preview.jpg           # Studio screenshot
-├── skills/wallpaper-engine/SKILL.md # Agent skill instructions
-├── scripts/
-│   ├── build.mjs                    # esbuild bundler for server.cjs & app.html
-│   └── install.mjs                  # Installer targeting ~/.gemini/config/plugins/
-└── src/
-    ├── server/
-    │   ├── pkg-extractor.ts         # Pure-TS Steam scene.pkg + .tex + LZ4/DDS/MP4 unpacker
-    │   ├── converter.ts             # FFmpeg filters, crossfade WebP, thumbs & 7 theme styles
-    │   ├── scanner.ts               # Windows registry / VDF Steam discovery & local scanner
-    │   ├── rotator.ts               # Background scheduled playlist rotator
-    │   ├── theme-writer.ts          # Theme JSON writer & 7 animated SVG atmosphere overlays
-    │   ├── state.ts / types.ts      # Persistent state & shared types
-    │   └── index.ts                 # MCP Server (18 tools + MCP App UI resource)
-    └── ui/                          # Bilingual Studio UI (Lightbox, tags, sort, import, rotation)
-```
-
-After editing source files, run `npm run typecheck && npm run dev` to typecheck, rebuild, and redeploy locally.
+- Strictly built on Google Antigravity's official Theme Plugin & MCP App APIs — **no CDP/DOM injection, no app binary patching, and no launcher overrides**. Live WebGL Wallpaper Engine shaders, host composer injection, and cross-window desktop overlays are intentionally out of scope.
+- Respects Antigravity's native limits (`<= 4 MiB` raster/animated WebP, `<= 512 KiB` SVG, up to 32 themes per plugin).
 
 ---
 
@@ -166,8 +119,11 @@ After editing source files, run `npm run typecheck && npm run dev` to typecheck,
 
 Licensed under the [MIT License](LICENSE).
 
-### Acknowledgements
-- **Inspiration:** [elysia395/dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine) by `elysia395` — inspired the concept of integrating local Steam Wallpaper Engine libraries, frosted glass readability, and playlist rotation into an AI workspace. This project is an independent implementation built from scratch for Google Antigravity's native Theme Plugin and MCP App architecture without reusing code.
+### Acknowledgements (Design Inspiration — Independent Original Implementation)
+- **[elysia395/dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine)** by `elysia395` — inspired Steam Wallpaper Engine library integration, frosted readability, and playlist rotation.
+- **[hillarybeasley8876-dot/antigravity-hakimi-theme](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme)** by `hillarybeasley8876-dot` — inspired the 4-tier frosted glass material presets (Crystal / Velvet / Aurora / Daylight), focal framing (`focalX`), multi-language localization, and interactive companion + Pomodoro experience.
+- **[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** by `RMvdesi` — inspired the visual multi-theme cover gallery, minimal obsidian/warm-charcoal/alabaster & ceramic palette philosophy, 6-second Undo toast, and keyboard tab navigation.
+- *Note: All three repositories served strictly as conceptual and aesthetic inspiration. All source code, SVG assets, and theme definitions in this repository are written independently from scratch under the MIT License without reusing external code or restricted assets.*
 - **Open-Source Dependencies:** [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk), [`@modelcontextprotocol/ext-apps`](https://github.com/modelcontextprotocol/ext-apps), [`esbuild`](https://github.com/evanw/esbuild), and [`FFmpeg`](https://ffmpeg.org/).
 
 ---

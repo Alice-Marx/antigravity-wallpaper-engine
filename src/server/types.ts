@@ -3,17 +3,38 @@ export type WallpaperKind = 'video' | 'gif' | 'image' | 'svg' | 'scene' | 'web';
 export type ThemeMode = 'dark' | 'light';
 export type SurfaceTarget = 'home' | 'chat' | 'both';
 export type RenderingMode = 'auto' | 'pixelated';
-export type UiLanguage = 'auto' | 'zh' | 'en';
+export type UiLanguage = 'auto' | 'zh' | 'tw' | 'en' | 'ja';
 export type WallpaperSort = 'default' | 'name-asc' | 'name-desc' | 'size-desc' | 'newest' | 'favorites';
+
+export type MaterialPreset = 'crystal' | 'velvet' | 'aurora' | 'porcelain';
+export type SyntaxPreset = 'theme' | 'neon' | 'pastel' | 'mono';
 
 export type ThemeBaseStyle =
   | 'adaptive'
   | 'liquid-glass'
+  | 'crystal-glass'
+  | 'velvet-night'
+  | 'aurora-cosmos'
+  | 'daylight-porcelain'
+  | 'obsidian-slate'
+  | 'warm-charcoal'
+  | 'warm-alabaster'
+  | 'terracotta-ceramic'
+  | 'lilac-mint'
   | 'tokyo-night'
   | 'catppuccin'
   | 'nord'
   | 'vesper'
   | 'sakura-light';
+
+export interface CustomThemeColors {
+  background?: string | null;
+  foreground?: string | null;
+  primary?: string | null;
+  link?: string | null;
+  codeForeground?: string | null;
+  homeGlow?: string | null;
+}
 
 export type ChatColumnOverlay =
   | 'none'
@@ -48,6 +69,10 @@ export type FitMode = 'cover' | 'contain-blur' | 'fit-center';
 export interface SurfaceFilters {
   /** How the wallpaper is framed inside Antigravity's object-cover container */
   fitMode: FitMode;
+  /** Horizontal focus anchor 0–100 (50 = center) */
+  focalX: number;
+  /** Vertical focus anchor 0–100 (50 = center) */
+  focalY: number;
   /** Gaussian blur sigma: 0 (sharp) to 20 (strong frosted glass) */
   blur: number;
   /** Brightness adjustment: -0.45 (dimmer) to +0.25 (brighter) */
@@ -88,7 +113,10 @@ export interface ModeThemeState {
   chatColumnOverlay: ChatColumnOverlay;
   chatColumnOpacity: number;
   themeStyle: ThemeBaseStyle;
-  /** Controls transparency of cards and sidebar (0.35 = ultra liquid glass, 0.96 = solid) */
+  materialPreset: MaterialPreset;
+  syntaxPreset: SyntaxPreset;
+  customColors: CustomThemeColors;
+  /** Controls transparency of cards and sidebar (0.35 = ultra liquid glass, 0.98 = solid) */
   glassOpacity: number;
   adaptivePalette: boolean;
   accentHex: string | null;
@@ -150,6 +178,7 @@ export interface AppState {
   light: ModeThemeState;
   videoOptions: VideoConvertOptions;
   presets: SavedPreset[];
+  curatedPackInstalled: boolean;
   playlistIndex: number;
   updatedAt: string;
 }

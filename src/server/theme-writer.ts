@@ -3,6 +3,7 @@ import path from 'node:path';
 import { buildStyledPalette, extractDominantAccentHex } from './converter.js';
 import { BUILTIN_SVG_WALLPAPERS, ensureBuiltinWallpapers } from './scanner.js';
 import { defaultFilters } from './state.js';
+import { CURATED_THEME_SKINS } from './theme-skins.js';
 import type {
   AntigravityThemeJson,
   AppState,
@@ -223,6 +224,9 @@ export function buildThemeJson(
     accent,
     mode,
     modeState.glassOpacity ?? 0.84,
+    modeState.materialPreset,
+    modeState.customColors,
+    modeState.syntaxPreset,
   );
   const wallpapers: NonNullable<AntigravityThemeJson['wallpapers']> = {};
 
@@ -438,5 +442,82 @@ export function deleteNamedPreset(pluginRoot: string, preset: SavedPreset): void
         fs.unlinkSync(path.join(outDir, f));
       }
     }
+  }
+}
+
+const CURATED_PACK_DEFS: Array<{
+  file: string;
+  id: string;
+  label: string;
+  skinId: typeof CURATED_THEME_SKINS[number]['id'];
+  mode: ThemeMode;
+  builtinWallpaperIndex: number;
+}> = [
+  { file: 'curated-crystal.json', id: 'we-crystal-glass', label: 'Crystal Glass (WE)', skinId: 'crystal-glass', mode: 'dark', builtinWallpaperIndex: 1 },
+  { file: 'curated-velvet.json', id: 'we-velvet-night', label: 'Velvet Night (WE)', skinId: 'velvet-night', mode: 'dark', builtinWallpaperIndex: 1 },
+  { file: 'curated-aurora.json', id: 'we-aurora-cosmos', label: 'Aurora Cosmos (WE)', skinId: 'aurora-cosmos', mode: 'dark', builtinWallpaperIndex: 0 },
+  { file: 'curated-obsidian.json', id: 'we-obsidian-slate', label: 'Obsidian Slate (WE)', skinId: 'obsidian-slate', mode: 'dark', builtinWallpaperIndex: 0 },
+  { file: 'curated-terracotta.json', id: 'we-terracotta-ceramic', label: 'Ceramic Terracotta (WE)', skinId: 'terracotta-ceramic', mode: 'dark', builtinWallpaperIndex: 3 },
+  { file: 'curated-lilac.json', id: 'we-lilac-mint', label: 'Lilac Mint (WE)', skinId: 'lilac-mint', mode: 'dark', builtinWallpaperIndex: 1 },
+  { file: 'curated-daylight.json', id: 'we-daylight-porcelain', label: 'Daylight Porcelain (WE)', skinId: 'daylight-porcelain', mode: 'light', builtinWallpaperIndex: 2 },
+  { file: 'curated-alabaster.json', id: 'we-warm-alabaster', label: 'Warm Alabaster (WE)', skinId: 'warm-alabaster', mode: 'light', builtinWallpaperIndex: 2 },
+  { file: 'curated-sakura.json', id: 'we-sakura-washi', label: 'Sakura Washi (WE)', skinId: 'sakura-light', mode: 'light', builtinWallpaperIndex: 2 },
+];
+
+export function installCuratedThemePack(pluginRoot: string): string[] {
+  ensureBuiltinWallpapers(pluginRoot);
+  const themesDir = path.join(pluginRoot, 'themes');
+  fs.mkdirSync(themesDir, { recursive: true });
+  const installed: string[] = [];
+
+  for (const def of CURATED_PACK_DEFS) {
+    const skin = CURATED_THEME_SKINS.find((s) => s.id === def.skinId);
+    if (!skin) continue;
+    const wp = BUILTIN_SVG_WALLPAPERS[def.builtinWallpaperIndex];
+    const rel = `assets/wallpapers/${wp.filename}`;
+    const modeState: ModeThemeState = {
+      home: {
+        wallpaperId: wp.id,
+        wallpaperTitle: wp.title,
+        assetRelPath: rel,
+        opacity: def.mode === 'dark' ? 0.92 : 0.88,
+        rendering: 'auto',
+        animated: true,
+        filters: defaultFilters(false),
+      },
+      chat: {
+        wallpaperId: wp.id,
+        wallpaperTitle: wp.title,
+        assetRelPath: rel,
+        opacity: def.mode === 'dark' ? 0.22 : 0.18,
+        rendering: 'auto',
+        animated: true,
+        filters: defaultFilters(true),
+      },
+      chatColumnOverlay: skin.recommendedOverlay,
+      chatColumnOpacity: 0.24,
+      themeStyle: skin.id,
+      materialPreset: def.mode === 'light' ? 'porcelain' : skin.id === 'crystal-glass' ? 'crystal' : skin.id === 'aurora-cosmos' ? 'aurora' : 'velvet',
+      syntaxPreset: 'theme',
+      customColors: {},
+      glassOpacity: skin.recommendedGlass,
+      adaptivePalette: false,
+      accentHex: null,
+      paletteSeedSource: null,
+    };
+
+    const json = buildThemeJson(pluginRoot, def.id, def.label, def.mode, modeState);
+    fs.writeFileSync(path.join(themesDir, def.file), `${JSON.stringify(json, null, 2)}\n`, 'utf8');
+    installed.push(def.label);
+  }
+
+  return installed;
+}
+
+export function removeCuratedThemePack(pluginRoot: string): void {
+  const themesDir = path.join(pluginRoot, 'themes');
+  for (const def of CURATED_PACK_DEFS) {
+    const fp = path.join(themesDir, def.file);
+    if (fs.existsSync(fp)) fs.unlinkSync(fp);
   }
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Antigravity Wallpaper Engine</title>
+    <title>Antigravity Wallpaper &amp; Theme Studio</title>
     <style>/*__INLINE_CSS__*/</style>
   </head>
   <body>
@@ -19,15 +19,15 @@
           </div>
           <div>
             <div class="title-row">
-              <h1>Wallpaper Engine</h1>
-              <span class="ver-pill">v2.2</span>
+              <h1>Wallpaper &amp; Theme Studio</h1>
+              <span class="ver-pill">v3.0</span>
               <span id="rotation-pill" class="rot-pill hidden"></span>
             </div>
-            <p class="subtitle" id="status-subtitle">Loading wallpaper library…</p>
+            <p class="subtitle" id="status-subtitle">Loading studio…</p>
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-lang" class="btn btn-secondary btn-sm" title="Switch language">中 / EN</button>
+          <button id="btn-lang" class="btn btn-secondary btn-sm" title="Switch language (zh/tw/en/ja)">简中</button>
           <button id="btn-next" class="btn btn-secondary btn-sm" data-i18n="next">Next</button>
           <button id="btn-random" class="btn btn-secondary btn-sm" data-i18n="shuffle">Shuffle</button>
           <button id="btn-rescan" class="btn btn-secondary btn-sm" data-i18n="rescan">Rescan</button>
@@ -36,8 +36,9 @@
 
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="browse" data-i18n="tabBrowse" role="tab">Wallpapers</button>
-        <button class="tab" data-tab="appearance" data-i18n="tabAppearance" role="tab">Visuals &amp; Filters</button>
-        <button class="tab" data-tab="playlists" data-i18n="tabPlaylists" role="tab">Playlists &amp; Rotation</button>
+        <button class="tab" data-tab="themes" data-i18n="tabThemes" role="tab">Theme Studio</button>
+        <button class="tab" data-tab="appearance" data-i18n="tabAppearance" role="tab">Filters &amp; Audio</button>
+        <button class="tab" data-tab="playlists" data-i18n="tabPlaylists" role="tab">Playlists</button>
         <button class="tab" data-tab="library" data-i18n="tabLibrary" role="tab">Sources &amp; Import</button>
       </nav>
 
@@ -71,7 +72,7 @@
         </div>
       </section>
 
-      <!-- TAB 1: BROWSE -->
+      <!-- TAB 1: WALLPAPERS -->
       <main id="tab-browse" class="tab-panel active">
         <div class="filters">
           <input id="search-input" type="search" placeholder="Search wallpapers, tags, workshop ID…" />
@@ -104,7 +105,6 @@
         </div>
 
         <div id="tag-bar" class="tag-bar hidden"></div>
-
         <div id="wallpaper-grid" class="grid"></div>
         <div id="empty-state" class="empty-state hidden">
           <p data-i18n="emptyTitle">No wallpapers matched this filter.</p>
@@ -118,24 +118,137 @@
         </div>
       </main>
 
-      <!-- TAB 2: VISUALS & FILTERS -->
-      <section id="tab-appearance" class="tab-panel">
-        <div class="settings-grid">
-          <!-- Liquid Glass & Theme Style -->
+      <!-- TAB 2: THEME STUDIO -->
+      <section id="tab-themes" class="tab-panel">
+        <div class="theme-hero-grid">
+          <!-- Live Mini Antigravity Preview -->
           <div class="card">
-            <h3 data-i18n="cardGlass">Liquid Glass &amp; Theme Style</h3>
+            <div class="card-header-row">
+              <h3 data-i18n="livePreviewTitle">Live Antigravity Theme Preview</h3>
+              <span id="active-skin-badge" class="ver-pill">adaptive</span>
+            </div>
+            <div id="mini-preview" class="mini-preview">
+              <div class="mp-sidebar" id="mp-sidebar">
+                <div class="mp-dot-row"><span></span><span></span><span></span></div>
+                <div class="mp-nav active" id="mp-nav-active">Wallpaper &amp; Theme</div>
+                <div class="mp-nav">Conversations</div>
+                <div class="mp-nav">Workspace</div>
+              </div>
+              <div class="mp-main" id="mp-main">
+                <div class="mp-glow" id="mp-glow"></div>
+                <div class="mp-card" id="mp-card">
+                  <div class="mp-user-text" id="mp-fg">Design a crisp glass theme with readable syntax.</div>
+                  <div class="mp-link" id="mp-link">customization://antigravity-wallpaper-engine</div>
+                </div>
+                <div class="mp-code" id="mp-code">
+                  <span id="mp-syn-kw">const</span> <span id="mp-syn-fn">applyTheme</span> = (<span id="mp-syn-var">skin</span>) =&gt; <span id="mp-syn-str">'ready'</span>;
+                  <div class="mp-comment" id="mp-syn-cmt">// WCAG AA verified contrast</div>
+                </div>
+                <div class="mp-btn-row">
+                  <span class="mp-primary-btn" id="mp-primary">Apply</span>
+                  <span class="mp-inline-code" id="mp-code-fg">themes/*.json</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick 4-Tier Matrix (Material / Blur / Dim) -->
+          <div class="card">
+            <h3 data-i18n="quickMatrixTitle">Quick Material · Blur · Dim Matrix</h3>
+            <div class="matrix-row">
+              <span class="matrix-label" data-i18n="matLabel">💎 Material</span>
+              <div class="matrix-btns" id="matrix-material">
+                <button class="chip" data-mat="crystal" data-i18n="matCrystal">Crystal</button>
+                <button class="chip" data-mat="velvet" data-i18n="matVelvet">Velvet</button>
+                <button class="chip" data-mat="aurora" data-i18n="matAurora">Aurora</button>
+                <button class="chip" data-mat="porcelain" data-i18n="matPorcelain">Porcelain</button>
+              </div>
+            </div>
+            <div class="matrix-row">
+              <span class="matrix-label" data-i18n="blurLabel">💧 Chat Blur</span>
+              <div class="matrix-btns" id="matrix-blur">
+                <button class="chip" data-blur="0" data-i18n="blurOff">Off (0)</button>
+                <button class="chip" data-blur="4" data-i18n="blurLight">Mist (4)</button>
+                <button class="chip" data-blur="8" data-i18n="blurMid">Frost (8)</button>
+                <button class="chip" data-blur="14" data-i18n="blurHeavy">Deep (14)</button>
+              </div>
+            </div>
+            <div class="matrix-row">
+              <span class="matrix-label" data-i18n="dimLabel">🌙 Chat Dim</span>
+              <div class="matrix-btns" id="matrix-dim">
+                <button class="chip" data-dim="-0.2" data-i18n="dimDark">Dim (-20%)</button>
+                <button class="chip" data-dim="-0.1" data-i18n="dimSoft">Soft (-10%)</button>
+                <button class="chip" data-dim="0" data-i18n="dimNorm">Orig (0%)</button>
+                <button class="chip" data-dim="0.1" data-i18n="dimBright">Bright (+10%)</button>
+              </div>
+            </div>
+            <div class="matrix-row">
+              <span class="matrix-label" data-i18n="styleAdaptive">Adaptive</span>
+              <div class="matrix-btns">
+                <button id="btn-skin-adaptive" class="btn btn-secondary btn-sm" data-i18n="styleAdaptive">Adaptive (From Wallpaper)</button>
+                <button id="btn-skin-liquid" class="btn btn-secondary btn-sm" data-i18n="styleGlass">Liquid Glass</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="section-heading" data-i18n="galleryTitle">Curated Theme Gallery</h3>
+        <div id="theme-gallery" class="theme-gallery"></div>
+
+        <div class="settings-grid" style="margin-top: 14px">
+          <!-- Custom 6-Color Editor -->
+          <div class="card">
+            <h3 data-i18n="customColorsTitle">Custom Theme Color Editor</h3>
             <div class="control-row inline">
-              <label for="theme-style-select" data-i18n="themeStyle">Palette Base</label>
-              <select id="theme-style-select">
-                <option value="adaptive" data-i18n="styleAdaptive">Adaptive (From Wallpaper)</option>
-                <option value="liquid-glass" data-i18n="styleGlass">Liquid Glass (Translucent)</option>
-                <option value="tokyo-night">Tokyo Night</option>
-                <option value="catppuccin">Catppuccin</option>
-                <option value="nord">Nord</option>
-                <option value="vesper">Vesper</option>
-                <option value="sakura-light">Sakura Light</option>
+              <label for="syntax-preset-select" data-i18n="syntaxStyle">Code Syntax Style</label>
+              <select id="syntax-preset-select">
+                <option value="theme" data-i18n="synTheme">Match Theme</option>
+                <option value="neon" data-i18n="synNeon">Vibrant Neon</option>
+                <option value="pastel" data-i18n="synPastel">Soft Pastel</option>
+                <option value="mono" data-i18n="synMono">Minimal Mono</option>
               </select>
             </div>
+            <div class="color-grid">
+              <label class="color-cell"><span data-i18n="colorBg">Background</span><input id="cc-bg" type="color" value="#0e1118" /></label>
+              <label class="color-cell"><span data-i18n="colorFg">Text</span><input id="cc-fg" type="color" value="#eef2ff" /></label>
+              <label class="color-cell"><span data-i18n="colorPrimary">Primary</span><input id="cc-primary" type="color" value="#38bdf8" /></label>
+              <label class="color-cell"><span data-i18n="colorLink">Link</span><input id="cc-link" type="color" value="#67e8f9" /></label>
+              <label class="color-cell"><span data-i18n="colorCode">Inline Code</span><input id="cc-code" type="color" value="#a78bfa" /></label>
+              <label class="color-cell"><span data-i18n="colorGlow">Home Glow</span><input id="cc-glow" type="color" value="#38bdf8" /></label>
+            </div>
+            <div class="rot-actions">
+              <button id="btn-apply-custom-colors" class="btn btn-primary btn-sm" data-i18n="saveCustomTheme">Apply Custom Colors</button>
+              <button id="btn-reset-custom-colors" class="btn btn-secondary btn-sm" data-i18n="resetCustomTheme">Reset Colors</button>
+            </div>
+          </div>
+
+          <!-- Standalone Pack Installer -->
+          <div class="card">
+            <h3 data-i18n="packTitle">Standalone Antigravity Theme Pack</h3>
+            <p class="hint" data-i18n="packDesc">Register 9 curated presets directly into Settings → Appearance → Preset.</p>
+            <div class="rot-actions">
+              <button id="btn-install-pack" class="btn btn-primary btn-sm" data-i18n="installPack">Install 9-Theme Pack</button>
+              <button id="btn-remove-pack" class="btn btn-danger btn-sm" data-i18n="removePack">Remove Theme Pack</button>
+            </div>
+          </div>
+
+          <!-- Export / Import Theme JSON -->
+          <div class="card">
+            <h3 data-i18n="jsonShareTitle">Export / Import Theme JSON</h3>
+            <textarea id="theme-json-box" class="json-box" rows="4" placeholder='{"themeStyle":"crystal-glass","materialPreset":"crystal",...}'></textarea>
+            <div class="rot-actions">
+              <button id="btn-export-theme" class="btn btn-secondary btn-sm" data-i18n="exportJson">Export Active Theme</button>
+              <button id="btn-import-theme" class="btn btn-primary btn-sm" data-i18n="importJson">Import &amp; Apply JSON</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: FILTERS & AUDIO -->
+      <section id="tab-appearance" class="tab-panel">
+        <div class="settings-grid">
+          <div class="card">
+            <h3 data-i18n="cardGlass">Glass Opacity &amp; Atmosphere</h3>
             <div class="control-row">
               <label for="glass-opacity"><span data-i18n="glassOpacity">Card &amp; Sidebar Opacity</span> <span id="glass-opacity-val">84%</span></label>
               <input id="glass-opacity" type="range" min="35" max="98" value="84" />
@@ -145,7 +258,7 @@
               <input id="adaptive-toggle" type="checkbox" checked />
             </div>
             <div class="control-row inline">
-              <label for="accent-color" data-i18n="customAccent">Custom Accent Color</label>
+              <label for="accent-color" data-i18n="customAccent">Quick Accent Override</label>
               <div class="color-picker-wrap">
                 <input id="accent-color" type="color" value="#38bdf8" />
                 <button id="btn-reset-accent" class="btn btn-ghost btn-sm" data-i18n="auto">Auto</button>
@@ -170,9 +283,8 @@
             </div>
           </div>
 
-          <!-- Home Surface Filters -->
           <div class="card">
-            <h3 data-i18n="cardHomeFilters">Home Surface Filters</h3>
+            <h3 data-i18n="cardHomeFilters">Home Framing &amp; Filters</h3>
             <div class="control-row inline">
               <label for="home-fit" data-i18n="fitMode">Framing / Scale</label>
               <select id="home-fit">
@@ -180,6 +292,14 @@
                 <option value="contain-blur" data-i18n="fitContainBlur">Full Frame + Soft Blur</option>
                 <option value="fit-center" data-i18n="fitCenter">Scaled Center (Anti-Zoom)</option>
               </select>
+            </div>
+            <div class="control-row">
+              <label for="home-fx"><span data-i18n="focalX">Focus X</span> <span id="home-fx-val">50%</span></label>
+              <input id="home-fx" type="range" min="0" max="100" step="5" value="50" />
+            </div>
+            <div class="control-row">
+              <label for="home-fy"><span data-i18n="focalY">Focus Y</span> <span id="home-fy-val">50%</span></label>
+              <input id="home-fy" type="range" min="0" max="100" step="5" value="50" />
             </div>
             <div class="control-row">
               <label for="home-opacity"><span data-i18n="opacity">Opacity</span> <span id="home-opacity-val">94%</span></label>
@@ -210,10 +330,9 @@
             </div>
           </div>
 
-          <!-- Chat Surface Filters -->
           <div class="card">
             <div class="card-header-row">
-              <h3 data-i18n="cardChatFilters">Chat Surface Filters</h3>
+              <h3 data-i18n="cardChatFilters">Chat Framing &amp; Filters</h3>
               <button id="btn-chat-readable" class="btn btn-ghost btn-sm" data-i18n="presetReadable">Readable Glass</button>
             </div>
             <div class="control-row inline">
@@ -223,6 +342,14 @@
                 <option value="contain-blur" data-i18n="fitContainBlur">Full Frame + Soft Blur</option>
                 <option value="fit-center" data-i18n="fitCenter">Scaled Center (Anti-Zoom)</option>
               </select>
+            </div>
+            <div class="control-row">
+              <label for="chat-fx"><span data-i18n="focalX">Focus X</span> <span id="chat-fx-val">50%</span></label>
+              <input id="chat-fx" type="range" min="0" max="100" step="5" value="50" />
+            </div>
+            <div class="control-row">
+              <label for="chat-fy"><span data-i18n="focalY">Focus Y</span> <span id="chat-fy-val">50%</span></label>
+              <input id="chat-fy" type="range" min="0" max="100" step="5" value="50" />
             </div>
             <div class="control-row">
               <label for="chat-opacity"><span data-i18n="opacity">Opacity</span> <span id="chat-opacity-val">26%</span></label>
@@ -246,7 +373,6 @@
             </div>
           </div>
 
-          <!-- Video & Scene .pkg Pipeline -->
           <div class="card">
             <h3 data-i18n="cardVideo">Video WebP &amp; Scene .pkg</h3>
             <div class="control-row inline">
@@ -270,8 +396,8 @@
               <input id="video-fps" type="range" min="6" max="20" step="1" value="12" />
             </div>
             <div class="control-row">
-              <label for="video-width"><span data-i18n="maxWidth">Max Width</span> <span id="video-width-val">960 px</span></label>
-              <input id="video-width" type="range" min="512" max="1440" step="64" value="960" />
+              <label for="video-width"><span data-i18n="maxWidth">Max Width</span> <span id="video-width-val">1280 px</span></label>
+              <input id="video-width" type="range" min="512" max="1440" step="64" value="1280" />
             </div>
             <div class="control-row">
               <label for="video-start"><span data-i18n="clipStart">Clip Start Offset</span> <span id="video-start-val">0s</span></label>
@@ -280,7 +406,6 @@
             <p class="hint" id="ffmpeg-hint">Checking FFmpeg…</p>
           </div>
 
-          <!-- Background Audio & Custom BGM -->
           <div class="card">
             <h3 data-i18n="cardAudio">Wallpaper Sound &amp; Ambient BGM</h3>
             <div class="control-row inline">
@@ -306,7 +431,7 @@
               <label for="prefer-custom-audio" data-i18n="preferCustomAudio">Override wallpaper's own sound with custom BGM</label>
               <input id="prefer-custom-audio" type="checkbox" />
             </div>
-            <p class="hint" id="audio-status-hint">Background audio keeps playing even after closing this panel.</p>
+            <p class="hint" id="audio-status-hint"></p>
           </div>
         </div>
 
@@ -315,7 +440,7 @@
         </div>
       </section>
 
-      <!-- TAB 3: PLAYLISTS & ROTATION -->
+      <!-- TAB 4: PLAYLISTS & ROTATION -->
       <section id="tab-playlists" class="tab-panel">
         <div class="settings-grid">
           <div class="card">
@@ -372,7 +497,7 @@
         </div>
       </section>
 
-      <!-- TAB 4: SOURCES & IMPORT -->
+      <!-- TAB 5: SOURCES & IMPORT -->
       <section id="tab-library" class="tab-panel">
         <div class="settings-grid">
           <div class="card">
@@ -435,9 +560,7 @@
           </div>
           <div class="lightbox-details">
             <div class="lb-tags" id="lb-tags"></div>
-            <div class="lb-path-row">
-              <code id="lb-path"></code>
-            </div>
+            <div class="lb-path-row"><code id="lb-path"></code></div>
             <div class="lb-playlist-row" id="lb-playlist-row"></div>
           </div>
           <div class="lightbox-actions">
@@ -451,7 +574,14 @@
         </div>
       </div>
 
-      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+      <!-- Interactive Starlight Companion Dock -->
+      <div id="companion-mount"></div>
+
+      <!-- Toast with 6-second Undo -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite">
+        <span id="toast-text"></span>
+        <button id="toast-undo" class="btn btn-primary btn-sm hidden">Undo</button>
+      </div>
     </div>
     <script type="module">/*__INLINE_JS__*/</script>
   </body>

@@ -3,8 +3,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { extractScenePkgWallpaper } from './pkg-extractor.js';
+import {
+  applySyntaxPreset,
+  buildSkinPalette,
+  CURATED_THEME_SKINS,
+  MATERIAL_PRESETS,
+} from './theme-skins.js';
 import type {
+  CustomThemeColors,
+  MaterialPreset,
   SurfaceFilters,
+  SyntaxPreset,
   ThemeBaseStyle,
   ThemeMode,
   ThemeSeeds,
@@ -105,20 +114,30 @@ function buildFramingFilterComplex(
   targetW: number,
   targetH: number,
   fitMode: SurfaceFilters['fitMode'],
+  focalX: number,
+  focalY: number,
   postOps: string[],
   outLabel: string,
 ): string {
   const postSuffix = postOps.length > 0 ? `,${postOps.join(',')}` : '';
+  const fx = clamp(Number.isFinite(focalX) ? focalX : 50, 0, 100) / 100;
+  const fy = clamp(Number.isFinite(focalY) ? focalY : 50, 0, 100) / 100;
+
+  if (fitMode === 'cover') {
+    // Focal crop: shift viewport toward focalX/focalY so subject stays centered inside Antigravity's object-cover
+    const cropExpr = `scale=${targetW}:${targetH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${targetW}:${targetH}:(iw-${targetW})*${fx.toFixed(3)}:(ih-${targetH})*${fy.toFixed(3)}`;
+    return `[${inputLabel}]${cropExpr}${postSuffix}[${outLabel}]`;
+  }
+
   if (fitMode === 'contain-blur') {
-    // Full image centered without cropping, padded with heavily blurred & dimmed backdrop of same image
     return (
       `[${inputLabel}]split=2[_bg][_fg];` +
-      `[_bg]scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH},gblur=sigma=28,eq=brightness=-0.22:saturation=0.85[_bg2];` +
+      `[_bg]scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH}:(iw-${targetW})*${fx.toFixed(3)}:(ih-${targetH})*${fy.toFixed(3)},gblur=sigma=28,eq=brightness=-0.22:saturation=0.85[_bg2];` +
       `[_fg]scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease:flags=lanczos[_fg2];` +
-      `[_bg2][_fg2]overlay=(W-w)/2:(H-h)/2${postSuffix}[${outLabel}]`
+      `[_bg2][_fg2]overlay=(W-w)*${fx.toFixed(3)}:(H-h)*${fy.toFixed(3)}${postSuffix}[${outLabel}]`
     );
   }
-  // fit-center: keep full artwork scaled at ~76% inside a clean 16:10 canvas with soft dark backdrop so object-cover never zooms in excessively
+  // fit-center: keep full artwork scaled at ~78% inside a clean 16:10 canvas with soft dark backdrop
   const innerW = Math.round(targetW * 0.78);
   const innerH = Math.round(targetH * 0.78);
   return (
@@ -183,7 +202,11 @@ export function prepareWallpaperAsset(
   const ext = path.extname(sourcePath).toLowerCase();
   const filterOps = buildVisualFilterOps(filters);
   const fitMode = filters?.fitMode ?? 'cover';
-  const filtersActive = filterOps.length > 0 || fitMode !== 'cover';
+  const focalX = filters?.focalX ?? 50;
+  const focalY = filters?.focalY ?? 50;
+  const hasCustomFocal = Math.abs(focalX - 50) > 1 || Math.abs(focalY - 50) > 1;
+  const needsFraming = fitMode !== 'cover' || hasCustomFocal;
+  const filtersActive = filterOps.length > 0 || needsFraming;
 
   // 1. SVG path (keep vector SVG when no raster filters are applied)
   if (ext === '.svg' && !filtersActive) {
@@ -232,7 +255,7 @@ export function prepareWallpaperAsset(
       ].join(',');
 
       const targetH = Math.max(320, Math.round((t.width * 9) / 16 / 2) * 2);
-      const useFraming = fitMode !== 'cover';
+      const useFraming = needsFraming;
 
       const fadeDur = 0.6;
       const canCrossfade =
@@ -253,7 +276,7 @@ export function prepareWallpaperAsset(
           }
           const fc =
             `[0:v]fps=${t.fps}[_fps];` +
-            buildFramingFilterComplex('_fps', t.width, targetH, fitMode, filterOps, 'out');
+            buildFramingFilterComplex('_fps', t.width, targetH, fitMode, focalX, focalY, filterOps, 'out');
           frArgs.push(
             '-i', sourcePath,
             '-t', String(t.duration),
@@ -373,10 +396,10 @@ export function prepareWallpaperAsset(
       if (isVideo && videoOptions.startSec > 0) {
         args.push('-ss', String(Math.max(0, videoOptions.startSec)));
       }
-      if (fitMode !== 'cover') {
+      if (needsFraming) {
         const tw = Math.min(widths[i], 1920);
         const th = Math.round((tw * 10) / 16 / 2) * 2;
-        const fc = buildFramingFilterComplex('0:v', tw, th, fitMode, filterOps, 'out');
+        const fc = buildFramingFilterComplex('0:v', tw, th, fitMode, focalX, focalY, filterOps, 'out');
         args.push(
           '-i', sourcePath,
           '-frames:v', '1',
@@ -825,230 +848,58 @@ export function buildStyledPalette(
   accentHex: string,
   mode: ThemeMode,
   glassOpacity = 0.84,
+  material?: MaterialPreset,
+  customColors?: CustomThemeColors,
+  syntaxPreset?: SyntaxPreset,
 ): { seeds: ThemeSeeds; syntax: Record<string, string> } {
+  const skin = CURATED_THEME_SKINS.find((s) => s.id === style);
+  if (skin) {
+    return buildSkinPalette(skin, mode, glassOpacity, material, customColors, syntaxPreset);
+  }
+
+  const mat = material ? MATERIAL_PRESETS[material] : null;
   const effectiveGlass =
     style === 'liquid-glass'
-      ? clamp(Math.min(glassOpacity, 0.58), 0.35, 0.62)
+      ? clamp(Math.min(glassOpacity, 0.56), 0.35, 0.6)
       : clamp(glassOpacity, 0.35, 0.98);
   const cardAlpha = alphaHex(effectiveGlass);
   const sidebarAlpha = alphaHex(clamp(effectiveGlass + 0.06, 0.4, 0.98));
-  const borderAlpha = style === 'liquid-glass' ? '4A' : '2A';
-  const cardBorderAlpha = style === 'liquid-glass' ? '66' : '38';
+  const borderAlpha = style === 'liquid-glass' ? '52' : (mat?.borderAlpha ?? '2C');
+  const cardBorderAlpha = style === 'liquid-glass' ? '6C' : (mat?.cardBorderAlpha ?? '3E');
+  const glowAlpha = mat?.glowAlpha ?? '38';
 
   const base = buildAdaptivePalette(accentHex, mode);
+  const isHex = (v?: string | null): v is string => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v));
 
-  const presetOverrides: Record<
-    Exclude<ThemeBaseStyle, 'adaptive' | 'liquid-glass'>,
-    {
-      bgDark: string;
-      bgLight: string;
-      primaryDark: string;
-      primaryLight: string;
-      codeDark: string;
-      codeLight: string;
-      cardDark: string;
-      sidebarDark: string;
-      cardLight: string;
-      sidebarLight: string;
-      syntaxDark: Record<string, string>;
-    }
-  > = {
-    'tokyo-night': {
-      bgDark: '#1A1B26',
-      bgLight: '#E6E7ED',
-      primaryDark: '#7AA2F7',
-      primaryLight: '#2E59B8',
-      codeDark: '#BB9AF7',
-      codeLight: '#6B3FA0',
-      cardDark: '#24283B',
-      sidebarDark: '#16161E',
-      cardLight: '#F3F4F8',
-      sidebarLight: '#DCDFE8',
-      syntaxDark: {
-        comment: '#787C99',
-        punctuation: '#89DDFF',
-        property: '#73DACA',
-        deleted: '#F7768E',
-        inserted: '#9ECE6A',
-        tag: '#F7768E',
-        constant: '#FF9E64',
-        number: '#FF9E64',
-        string: '#9ECE6A',
-        attrName: '#BB9AF7',
-        builtin: '#2AC3DE',
-        operator: '#89DDFF',
-        variable: '#C0CAF5',
-        attrValue: '#9ECE6A',
-        keyword: '#BB9AF7',
-        function: '#7AA2F7',
-        className: '#E0AF68',
-        regex: '#B4F9F8',
-      },
-    },
-    catppuccin: {
-      bgDark: '#1E1E2E',
-      bgLight: '#EFF1F5',
-      primaryDark: '#CBA6F7',
-      primaryLight: '#7247C6',
-      codeDark: '#F5C2E7',
-      codeLight: '#B0307C',
-      cardDark: '#313244',
-      sidebarDark: '#181825',
-      cardLight: '#FFFFFF',
-      sidebarLight: '#E6E9EF',
-      syntaxDark: {
-        comment: '#9399B2',
-        punctuation: '#BAC2DE',
-        property: '#89B4FA',
-        deleted: '#F38BA8',
-        inserted: '#A6E3A1',
-        tag: '#F38BA8',
-        constant: '#FAB387',
-        number: '#FAB387',
-        string: '#A6E3A1',
-        attrName: '#F9E2AF',
-        builtin: '#94E2D5',
-        operator: '#89DCEB',
-        variable: '#CDD6F4',
-        attrValue: '#A6E3A1',
-        keyword: '#CBA6F7',
-        function: '#89B4FA',
-        className: '#F9E2AF',
-        regex: '#F5C2E7',
-      },
-    },
-    nord: {
-      bgDark: '#2E3440',
-      bgLight: '#ECEFF4',
-      primaryDark: '#88C0D0',
-      primaryLight: '#2F6F82',
-      codeDark: '#81A1C1',
-      codeLight: '#3B5C80',
-      cardDark: '#3B4252',
-      sidebarDark: '#272C36',
-      cardLight: '#F8FAFC',
-      sidebarLight: '#E5E9F0',
-      syntaxDark: {
-        comment: '#9BA5B7',
-        punctuation: '#D8DEE9',
-        property: '#88C0D0',
-        deleted: '#BF616A',
-        inserted: '#A3BE8C',
-        tag: '#81A1C1',
-        constant: '#B48EAD',
-        number: '#B48EAD',
-        string: '#A3BE8C',
-        attrName: '#8FBCBB',
-        builtin: '#88C0D0',
-        operator: '#81A1C1',
-        variable: '#E5E9F0',
-        attrValue: '#A3BE8C',
-        keyword: '#81A1C1',
-        function: '#88C0D0',
-        className: '#EBCB8B',
-        regex: '#D08770',
-      },
-    },
-    vesper: {
-      bgDark: '#101010',
-      bgLight: '#F6F5F3',
-      primaryDark: '#FFC799',
-      primaryLight: '#A85514',
-      codeDark: '#99FFE4',
-      codeLight: '#0F766E',
-      cardDark: '#1C1C1C',
-      sidebarDark: '#141414',
-      cardLight: '#FFFFFF',
-      sidebarLight: '#EDEBE7',
-      syntaxDark: {
-        comment: '#8B8B8B',
-        punctuation: '#A0A0A0',
-        property: '#FFC799',
-        deleted: '#FF8080',
-        inserted: '#99FFE4',
-        tag: '#FFC799',
-        constant: '#FFC799',
-        number: '#FFC799',
-        string: '#99FFE4',
-        attrName: '#FFC799',
-        builtin: '#99FFE4',
-        operator: '#A0A0A0',
-        variable: '#FFFFFF',
-        attrValue: '#99FFE4',
-        keyword: '#A0A0A0',
-        function: '#FFC799',
-        className: '#FFC799',
-        regex: '#99FFE4',
-      },
-    },
-    'sakura-light': {
-      bgDark: '#1F1622',
-      bgLight: '#FFF6F9',
-      primaryDark: '#F472B6',
-      primaryLight: '#BE185D',
-      codeDark: '#F9A8D4',
-      codeLight: '#9D174D',
-      cardDark: '#2C1F30',
-      sidebarDark: '#18111B',
-      cardLight: '#FFFFFF',
-      sidebarLight: '#FCEBF1',
-      syntaxDark: base.syntax,
-    },
-  };
+  const cardBase = (base.seeds.card ?? (mode === 'dark' ? '#1B2230' : '#FFFFFF')).slice(0, 7);
+  const sidebarBase = (base.seeds.sidebar ?? (mode === 'dark' ? '#0E121B' : '#F4F6FA')).slice(0, 7);
+  const borderBase = (base.seeds.border ?? (mode === 'dark' ? '#CBD5E1' : '#334155')).slice(0, 7);
+  const glowBase = isHex(customColors?.homeGlow)
+    ? customColors!.homeGlow
+    : (base.seeds.homeGlow ?? accentHex).slice(0, 7);
 
-  if (style === 'adaptive' || style === 'liquid-glass') {
-    const cardBase = (base.seeds.card ?? (mode === 'dark' ? '#1B2230' : '#FFFFFF')).slice(0, 7);
-    const sidebarBase = (base.seeds.sidebar ?? (mode === 'dark' ? '#0E121B' : '#F4F6FA')).slice(0, 7);
-    const borderBase = (base.seeds.border ?? (mode === 'dark' ? '#CBD5E1' : '#334155')).slice(0, 7);
-    return {
-      seeds: {
-        ...base.seeds,
-        card: `${cardBase}${cardAlpha}`,
-        sidebar: `${sidebarBase}${sidebarAlpha}`,
-        border: `${borderBase}${borderAlpha}`,
-        cardBorder: `${borderBase}${cardBorderAlpha}`,
-      },
-      syntax: base.syntax,
-    };
-  }
-
-  const p = presetOverrides[style];
-  if (mode === 'dark') {
-    const primary = p.primaryDark;
-    const primaryForeground = contrastRatio(primary, '#0B1020') >= 4.5 ? '#0B1020' : '#FFFFFF';
-    return {
-      seeds: {
-        ...base.seeds,
-        background: p.bgDark,
-        foreground: '#EDF2F7',
-        primary,
-        primaryForeground,
-        codeForeground: p.codeDark,
-        link: primary,
-        card: `${p.cardDark}${cardAlpha}`,
-        sidebar: `${p.sidebarDark}${sidebarAlpha}`,
-        border: `#CBD5E1${borderAlpha}`,
-        cardBorder: `#CBD5E1${cardBorderAlpha}`,
-      },
-      syntax: p.syntaxDark,
-    };
-  }
+  const primary = isHex(customColors?.primary) ? customColors!.primary : base.seeds.primary;
+  const primaryForeground =
+    contrastRatio(primary, '#0B1020') >= 4.5 ? '#0B1020' : '#FFFFFF';
 
   return {
     seeds: {
       ...base.seeds,
-      background: p.bgLight,
-      foreground: '#161B26',
-      primary: p.primaryLight,
-      primaryForeground: '#FFFFFF',
-      codeForeground: p.codeLight,
-      link: p.primaryLight,
-      card: `${p.cardLight}${cardAlpha}`,
-      sidebar: `${p.sidebarLight}${sidebarAlpha}`,
-      border: `#334155${borderAlpha}`,
-      cardBorder: `#334155${cardBorderAlpha}`,
+      background: isHex(customColors?.background) ? customColors!.background : base.seeds.background,
+      foreground: isHex(customColors?.foreground) ? customColors!.foreground : base.seeds.foreground,
+      primary,
+      primaryForeground,
+      codeForeground: isHex(customColors?.codeForeground)
+        ? customColors!.codeForeground
+        : base.seeds.codeForeground,
+      link: isHex(customColors?.link) ? customColors!.link : base.seeds.link,
+      card: `${cardBase}${cardAlpha}`,
+      sidebar: `${sidebarBase}${sidebarAlpha}`,
+      homeGlow: `${glowBase}${glowAlpha}`,
+      border: `${borderBase}${borderAlpha}`,
+      cardBorder: `${borderBase}${cardBorderAlpha}`,
     },
-    syntax: base.syntax,
+    syntax: applySyntaxPreset(base.syntax, syntaxPreset, mode),
   };
 }
 

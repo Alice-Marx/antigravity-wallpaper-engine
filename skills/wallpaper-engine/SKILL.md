@@ -1,39 +1,41 @@
 ---
 name: wallpaper-engine
 description: >-
-  Manage and apply Steam Wallpaper Engine (including scene.pkg HD texture
-  extraction) and local image/video/SVG wallpapers in Antigravity. Use when the
-  user wants to open Wallpaper Engine Studio, browse/filter/sort wallpapers,
-  adjust Home/Chat opacity, blur, dim, liquid glass, SVG atmosphere overlays,
-  or set up playlists and scheduled wallpaper rotation.
+  All-in-one Wallpaper Engine and Theme Studio for Antigravity. Use when the
+  user wants to open Wallpaper & Theme Studio, switch curated glass/matte themes
+  (Crystal Glass, Velvet Night, Aurora Cosmos, Daylight Porcelain, Sakura Washi,
+  Tokyo Night, Catppuccin, Nord, Vesper), customize theme colors/syntax, browse
+  Steam Workshop (.pkg HD) or local wallpapers, play background wallpaper audio,
+  tune blur/dim/focal framing filters, or manage playlists and auto-rotation.
 ---
 
-# Antigravity Wallpaper Engine v2.0
+# Antigravity Wallpaper & Theme Studio v3.0
 
-This plugin brings local and Steam Wallpaper Engine libraries into Antigravity
-using native Theme Plugin wallpapers (`home`, `chat`, and `chatColumn`) plus an
-interactive bilingual MCP App studio.
+This plugin combines a full **Theme Studio** (10 curated skins, 4 glass material
+presets, custom 6-color & syntax editor, live UI preview, standalone preset pack)
+with a **Wallpaper Engine** (Steam Workshop `scene.pkg` 4K unpacker, FFmpeg
+animated WebP/crossfade/focal framing, background audio, and scheduled playlists).
 
 ## Workflow
 
-1. **Visual browsing:** Call `open_studio` whenever the user wants to browse,
-   preview HD art, manage playlists, or tune visual filters interactively.
-2. **Direct natural-language control:**
-   - Use `list_wallpapers` to search/filter by source, kind, tag, playlist, and sort order.
-   - Use `apply_wallpaper` to apply a wallpaper by `wallpaperId` or local `filePath`
-     (automatically unpacks Steam `scene.pkg` HD textures and converts video/GIF to
-     looping animated WebP with optional crossfade & visual filters).
-   - Use `set_options` to tune opacity, independent Home/Chat `blur`/`brightness`/`saturation`/`vignette`,
-     `themeStyle` (`adaptive`, `liquid-glass`, `tokyo-night`, `catppuccin`, `nord`, `vesper`, `sakura-light`),
-     `glassOpacity`, `chatColumnOverlay` (`aurora`, `stars`, `sakura`, `rain`, `snow`, `fireflies`, `cyber`),
-     and video/pkg conversion options.
-   - Use `set_rotation` to enable, pause, resume, or schedule automatic playlist rotation.
-   - Use `set_audio` to enable/disable wallpaper background sound, mute/unmute, adjust volume (0–100), or configure a custom ambient BGM audio file.
-   - Use `next_wallpaper` to cycle or shuffle a playlist/favorites; use `clear_wallpaper` to clear a surface.
-3. **Applying the theme in Antigravity:**
-   - Theme files hot-reload automatically, but Antigravity never switches the
-     active preset automatically.
-   - After applying a wallpaper for the first time, link the plugin as
-     `[Wallpaper Engine](customization://antigravity-wallpaper-engine)` and
-     remind the user to click **Apply** on the **Wallpaper Engine** theme card
-     (or pick **Wallpaper Engine** under **Settings > Appearance > Preset**).
+1. **Visual Studio:** Call `open_studio` to open the interactive multi-language
+   Wallpaper & Theme Studio in the side pane or sidebar.
+2. **Theme Control:**
+   - Use `apply_theme` to switch curated themes (`crystal-glass`, `velvet-night`,
+     `aurora-cosmos`, `daylight-porcelain`, `sakura-light`, `tokyo-night`,
+     `catppuccin`, `nord`, `vesper`, `adaptive`, `liquid-glass`), change frosted
+     glass material (`crystal`, `velvet`, `aurora`, `porcelain`), adjust syntax
+     preset (`theme`, `neon`, `pastel`, `mono`), or install the 5-theme curated
+     preset pack directly into Antigravity's **Settings > Appearance > Preset**.
+3. **Wallpaper, Filters, Audio & Playlists:**
+   - Use `list_wallpapers` to search/filter/sort Steam, local, and built-in wallpapers.
+   - Use `apply_wallpaper` to apply a wallpaper (with automatic `scene.pkg` 4K/MP4
+     extraction, crossfade animated WebP, and background sound sync).
+   - Use `set_options` to tune Home/Chat opacity, `fitMode` (`cover`, `contain-blur`,
+     `fit-center`), `focalX`/`focalY` alignment, `blur`/`brightness`/`saturation`/`vignette`,
+     `customColors`, and 7 animated SVG atmosphere overlays.
+   - Use `set_audio` to control background wallpaper sound, volume, mute, or custom BGM.
+   - Use `set_rotation` and `next_wallpaper` to manage scheduled playlist rotation.
+4. **First-time activation:** Link `[Wallpaper & Theme Studio](customization://antigravity-wallpaper-engine)`
+   and remind the user to click **Apply** on **Wallpaper Engine** (or any curated
+   preset from the installed theme pack) under **Themes** or **Settings > Appearance > Preset**.

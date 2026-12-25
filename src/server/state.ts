@@ -12,6 +12,8 @@ import type {
 export function defaultFilters(isChat: boolean): SurfaceFilters {
   return {
     fitMode: 'cover',
+    focalX: 50,
+    focalY: 50,
     blur: 0,
     brightness: isChat ? -0.05 : 0,
     saturation: 1,
@@ -38,7 +40,10 @@ function defaultModeState(isLight: boolean): ModeThemeState {
     chatColumnOverlay: 'none',
     chatColumnOpacity: 0.24,
     themeStyle: 'adaptive',
-    glassOpacity: 0.84,
+    materialPreset: isLight ? 'porcelain' : 'velvet',
+    syntaxPreset: 'theme',
+    customColors: {},
+    glassOpacity: isLight ? 0.9 : 0.8,
     adaptivePalette: true,
     accentHex: null,
     paletteSeedSource: null,
@@ -93,6 +98,7 @@ export function createDefaultState(): AppState {
       extractScenePkg: true,
     },
     presets: [],
+    curatedPackInstalled: false,
     playlistIndex: 0,
     updatedAt: new Date().toISOString(),
   };
@@ -113,6 +119,10 @@ function mergeModeState(base: ModeThemeState, incoming?: Partial<ModeThemeState>
   return {
     ...base,
     ...(incoming ?? {}),
+    customColors: {
+      ...base.customColors,
+      ...(incoming?.customColors ?? {}),
+    },
     home: mergeSurface(base.home, incoming?.home),
     chat: mergeSurface(base.chat, incoming?.chat),
   };
@@ -138,7 +148,13 @@ export class StateStore {
       return {
         ...defaults,
         ...raw,
-        language: raw.language === 'zh' || raw.language === 'en' ? raw.language : 'auto',
+        language:
+          raw.language === 'zh' ||
+          raw.language === 'tw' ||
+          raw.language === 'en' ||
+          raw.language === 'ja'
+            ? raw.language
+            : 'auto',
         dark: mergeModeState(defaults.dark, raw.dark),
         light: mergeModeState(defaults.light, raw.light),
         rotation: {

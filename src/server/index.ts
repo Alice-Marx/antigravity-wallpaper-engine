@@ -23,14 +23,19 @@ import { AutoRotator } from './rotator.js';
 import { buildSingleFileItem, scanAllWallpapers, type ScanResult } from './scanner.js';
 import { StateStore } from './state.js';
 import {
+  buildThemeJson,
   deleteNamedPreset,
+  installCuratedThemePack,
+  removeCuratedThemePack,
   saveNamedPreset,
   seedInitialThemesIfEmpty,
   writeActiveThemeFiles,
 } from './theme-writer.js';
+import { CURATED_THEME_SKINS, MATERIAL_PRESETS } from './theme-skins.js';
 import type {
   SurfaceFilters,
   SurfaceTarget,
+  ThemeBaseStyle,
   ThemeMode,
   WallpaperItem,
   WallpaperSort,
@@ -221,6 +226,21 @@ function buildStudioPayload(opts: {
       opts.includeThumbnails !== false ? generateThumbnailDataUrl(item, thumbCacheDir) : null,
   }));
 
+  const darkPreview = buildThemeJson(
+    pluginRoot,
+    'wallpaper-engine-dark',
+    'Wallpaper Engine',
+    'dark',
+    st.dark,
+  );
+  const lightPreview = buildThemeJson(
+    pluginRoot,
+    'wallpaper-engine-light',
+    'Wallpaper Engine',
+    'light',
+    st.light,
+  );
+
   return {
     ffmpegAvailable: Boolean(findFfmpeg()),
     ffplayAvailable: audioPlayer.isAvailable(),
@@ -229,6 +249,23 @@ function buildStudioPayload(opts: {
     customFolders: st.customFolders,
     customFiles: st.customFiles,
     topTags: computeTopTags(scan.wallpapers),
+    curatedSkins: CURATED_THEME_SKINS.map((s) => ({
+      id: s.id,
+      modeDefault: s.modeDefault,
+      nameZh: s.nameZh,
+      nameTw: s.nameTw,
+      nameEn: s.nameEn,
+      nameJa: s.nameJa,
+      descZh: s.descZh,
+      descEn: s.descEn,
+      recommendedOverlay: s.recommendedOverlay,
+      recommendedGlass: s.recommendedGlass,
+      swatches: s.swatches,
+    })),
+    themePreviews: {
+      dark: { seeds: darkPreview.seeds, syntax: darkPreview.syntax },
+      light: { seeds: lightPreview.seeds, syntax: lightPreview.syntax },
+    },
     totalCount: scan.wallpapers.length,
     filteredCount: filtered.length,
     page,
@@ -245,6 +282,7 @@ function buildStudioPayload(opts: {
       audio: st.audio,
       videoOptions: st.videoOptions,
       presets: st.presets,
+      curatedPackInstalled: Boolean(st.curatedPackInstalled),
     },
     ...(opts.message ? { message: opts.message } : {}),
   };
@@ -309,6 +347,8 @@ function syncAudioPlayback(explicitItem?: WallpaperItem): {
 function filtersEqual(a: SurfaceFilters, b: SurfaceFilters): boolean {
   return (
     a.fitMode === b.fitMode &&
+    Math.abs((a.focalX ?? 50) - (b.focalX ?? 50)) < 1 &&
+    Math.abs((a.focalY ?? 50) - (b.focalY ?? 50)) < 1 &&
     Math.abs(a.blur - b.blur) < 0.05 &&
     Math.abs(a.brightness - b.brightness) < 0.005 &&
     Math.abs(a.saturation - b.saturation) < 0.01 &&
@@ -540,7 +580,7 @@ const rotator = new AutoRotator(stateStore, (cfg) => {
 
 const server = new McpServer({
   name: 'antigravity-wallpaper-engine',
-  version: '2.2.0',
+  version: '3.0.0',
 });
 
 // UI Resource for MCP App
@@ -752,6 +792,10 @@ server.registerTool(
       chatOpacity: z.number().min(0.05).max(1).optional(),
       homeFitMode: z.enum(['cover', 'contain-blur', 'fit-center']).optional(),
       chatFitMode: z.enum(['cover', 'contain-blur', 'fit-center']).optional(),
+      homeFocalX: z.number().min(0).max(100).optional(),
+      homeFocalY: z.number().min(0).max(100).optional(),
+      chatFocalX: z.number().min(0).max(100).optional(),
+      chatFocalY: z.number().min(0).max(100).optional(),
       homeBlur: z.number().min(0).max(20).optional(),
       chatBlur: z.number().min(0).max(20).optional(),
       homeBrightness: z.number().min(-0.45).max(0.25).optional(),
@@ -769,12 +813,33 @@ server.registerTool(
         .enum([
           'adaptive',
           'liquid-glass',
+          'crystal-glass',
+          'velvet-night',
+          'aurora-cosmos',
+          'daylight-porcelain',
+          'obsidian-slate',
+          'warm-charcoal',
+          'warm-alabaster',
+          'terracotta-ceramic',
+          'lilac-mint',
           'tokyo-night',
           'catppuccin',
           'nord',
           'vesper',
           'sakura-light',
         ])
+        .optional(),
+      materialPreset: z.enum(['crystal', 'velvet', 'aurora', 'porcelain']).optional(),
+      syntaxPreset: z.enum(['theme', 'neon', 'pastel', 'mono']).optional(),
+      customColors: z
+        .object({
+          background: z.string().optional(),
+          foreground: z.string().optional(),
+          primary: z.string().optional(),
+          link: z.string().optional(),
+          codeForeground: z.string().optional(),
+          homeGlow: z.string().optional(),
+        })
         .optional(),
       glassOpacity: z.number().min(0.35).max(0.98).optional(),
       adaptivePalette: z.boolean().optional(),
@@ -806,6 +871,22 @@ server.registerTool(
     }
     if (args.chatFitMode !== undefined && args.chatFitMode !== modeState.chat.filters.fitMode) {
       modeState.chat.filters.fitMode = args.chatFitMode;
+      chatNeedsRebake = true;
+    }
+    if (args.homeFocalX !== undefined && args.homeFocalX !== modeState.home.filters.focalX) {
+      modeState.home.filters.focalX = args.homeFocalX;
+      homeNeedsRebake = true;
+    }
+    if (args.homeFocalY !== undefined && args.homeFocalY !== modeState.home.filters.focalY) {
+      modeState.home.filters.focalY = args.homeFocalY;
+      homeNeedsRebake = true;
+    }
+    if (args.chatFocalX !== undefined && args.chatFocalX !== modeState.chat.filters.focalX) {
+      modeState.chat.filters.focalX = args.chatFocalX;
+      chatNeedsRebake = true;
+    }
+    if (args.chatFocalY !== undefined && args.chatFocalY !== modeState.chat.filters.focalY) {
+      modeState.chat.filters.focalY = args.chatFocalY;
       chatNeedsRebake = true;
     }
 
@@ -854,6 +935,19 @@ server.registerTool(
     if (args.chatColumnOverlay !== undefined) modeState.chatColumnOverlay = args.chatColumnOverlay;
     if (args.chatColumnOpacity !== undefined) modeState.chatColumnOpacity = args.chatColumnOpacity;
     if (args.themeStyle !== undefined) modeState.themeStyle = args.themeStyle;
+    if (args.materialPreset !== undefined) {
+      modeState.materialPreset = args.materialPreset;
+      if (args.glassOpacity === undefined) {
+        modeState.glassOpacity = MATERIAL_PRESETS[args.materialPreset].glassOpacity;
+      }
+    }
+    if (args.syntaxPreset !== undefined) modeState.syntaxPreset = args.syntaxPreset;
+    if (args.customColors !== undefined) {
+      modeState.customColors = {
+        ...modeState.customColors,
+        ...args.customColors,
+      };
+    }
     if (args.glassOpacity !== undefined) modeState.glassOpacity = args.glassOpacity;
     if (args.adaptivePalette !== undefined) modeState.adaptivePalette = args.adaptivePalette;
     if (args.accentHex !== undefined) {
@@ -1106,6 +1200,99 @@ server.registerTool(
         audio: stateStore.get().audio,
         audioStatus: audioPlayer.getStatus(),
       },
+    };
+  },
+);
+
+// 9. Apply curated theme skin or material preset
+server.registerTool(
+  'apply_theme',
+  {
+    title: 'Apply Theme Skin & Material',
+    description:
+      'Apply one of the curated theme skins (crystal-glass, velvet-night, aurora-cosmos, daylight-porcelain, sakura-light, tokyo-night, catppuccin, nord, vesper, adaptive, liquid-glass), switch frosted glass material (crystal, velvet, aurora, porcelain), reset custom colors, or install the standalone curated theme pack into Antigravity Presets.',
+    inputSchema: {
+      themeStyle: z
+        .enum([
+          'adaptive',
+          'liquid-glass',
+          'crystal-glass',
+          'velvet-night',
+          'aurora-cosmos',
+          'daylight-porcelain',
+          'obsidian-slate',
+          'warm-charcoal',
+          'warm-alabaster',
+          'terracotta-ceramic',
+          'lilac-mint',
+          'tokyo-night',
+          'catppuccin',
+          'nord',
+          'vesper',
+          'sakura-light',
+        ])
+        .optional(),
+      mode: z.enum(['dark', 'light']).optional(),
+      materialPreset: z.enum(['crystal', 'velvet', 'aurora', 'porcelain']).optional(),
+      syntaxPreset: z.enum(['theme', 'neon', 'pastel', 'mono']).optional(),
+      applyRecommendedOverlay: z.boolean().default(false),
+      resetCustomColors: z.boolean().default(false),
+      installCuratedPack: z.boolean().optional(),
+    },
+  },
+  async (args) => {
+    const st = stateStore.get();
+    const skin = args.themeStyle
+      ? CURATED_THEME_SKINS.find((s) => s.id === args.themeStyle)
+      : undefined;
+    const mode: ThemeMode = args.mode ?? skin?.modeDefault ?? st.activeMode;
+    const ms = st[mode];
+
+    if (args.themeStyle) {
+      ms.themeStyle = args.themeStyle as ThemeBaseStyle;
+      if (skin) {
+        ms.glassOpacity = skin.recommendedGlass;
+        if (args.applyRecommendedOverlay) {
+          ms.chatColumnOverlay = skin.recommendedOverlay;
+        }
+      }
+      if (args.themeStyle === 'adaptive' || args.themeStyle === 'liquid-glass') {
+        ms.adaptivePalette = true;
+      }
+    }
+    if (args.materialPreset) {
+      ms.materialPreset = args.materialPreset;
+      ms.glassOpacity = MATERIAL_PRESETS[args.materialPreset].glassOpacity;
+    }
+    if (args.syntaxPreset) {
+      ms.syntaxPreset = args.syntaxPreset;
+    }
+    if (args.resetCustomColors) {
+      ms.customColors = {};
+    }
+
+    let packMsg = '';
+    if (args.installCuratedPack === true) {
+      const labels = installCuratedThemePack(pluginRoot);
+      st.curatedPackInstalled = true;
+      packMsg = ` Installed ${labels.length} standalone presets (${labels.join(', ')}).`;
+    } else if (args.installCuratedPack === false) {
+      removeCuratedThemePack(pluginRoot);
+      st.curatedPackInstalled = false;
+      packMsg = ' Removed standalone curated theme pack.';
+    }
+
+    st.activeMode = mode;
+    writeActiveThemeFiles(pluginRoot, st);
+    stateStore.save();
+
+    const label = skin ? skin.nameEn : ms.themeStyle;
+    const msg = `Applied theme "${label}" (${mode} · material: ${ms.materialPreset}, glass: ${Math.round(
+      ms.glassOpacity * 100,
+    )}%).${packMsg} Theme hot-reloaded.`;
+    return {
+      content: [{ type: 'text', text: msg }],
+      structuredContent: { message: msg, mode, themeStyle: ms.themeStyle },
     };
   },
 );
@@ -1367,7 +1554,7 @@ server.registerTool(
   {
     title: 'Set Studio UI Language',
     inputSchema: {
-      language: z.enum(['auto', 'zh', 'en']),
+      language: z.enum(['auto', 'zh', 'tw', 'en', 'ja']),
     },
     _meta: APP_ONLY_META,
   },
@@ -1379,6 +1566,136 @@ server.registerTool(
       content: [{ type: 'text', text: `Language set to ${args.language}.` }],
       structuredContent: { language: args.language },
     };
+  },
+);
+
+server.registerTool(
+  'ui_install_pack',
+  {
+    title: 'Install or Remove Curated Theme Pack',
+    inputSchema: {
+      install: z.boolean(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    if (args.install) {
+      const labels = installCuratedThemePack(pluginRoot);
+      stateStore.save((draft) => {
+        draft.curatedPackInstalled = true;
+      });
+      const msg = `Installed ${labels.length} standalone themes into Settings → Appearance → Preset: ${labels.join(', ')}.`;
+      return { content: [{ type: 'text', text: msg }], structuredContent: { message: msg, labels } };
+    }
+    removeCuratedThemePack(pluginRoot);
+    stateStore.save((draft) => {
+      draft.curatedPackInstalled = false;
+    });
+    const msg = 'Removed standalone curated theme pack.';
+    return { content: [{ type: 'text', text: msg }], structuredContent: { message: msg } };
+  },
+);
+
+server.registerTool(
+  'ui_export_theme',
+  {
+    title: 'Export Active Theme JSON',
+    inputSchema: {
+      mode: z.enum(['dark', 'light']).default('dark'),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    const st = stateStore.get();
+    const themeObj = buildThemeJson(
+      pluginRoot,
+      `wallpaper-engine-${args.mode}`,
+      'Wallpaper Engine',
+      args.mode,
+      st[args.mode],
+    );
+    const exportBundle = {
+      format: 'antigravity-wallpaper-theme/v3',
+      mode: args.mode,
+      themeStyle: st[args.mode].themeStyle,
+      materialPreset: st[args.mode].materialPreset,
+      syntaxPreset: st[args.mode].syntaxPreset,
+      glassOpacity: st[args.mode].glassOpacity,
+      chatColumnOverlay: st[args.mode].chatColumnOverlay,
+      chatColumnOpacity: st[args.mode].chatColumnOpacity,
+      customColors: st[args.mode].customColors,
+      seeds: themeObj.seeds,
+    };
+    const jsonText = JSON.stringify(exportBundle, null, 2);
+    return {
+      content: [{ type: 'text', text: 'Theme JSON exported.' }],
+      structuredContent: { jsonText },
+    };
+  },
+);
+
+server.registerTool(
+  'ui_import_theme',
+  {
+    title: 'Import Theme JSON',
+    inputSchema: {
+      jsonText: z.string(),
+      mode: z.enum(['dark', 'light']).optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    try {
+      const parsed = JSON.parse(args.jsonText) as {
+        mode?: ThemeMode;
+        themeStyle?: ThemeBaseStyle;
+        materialPreset?: 'crystal' | 'velvet' | 'aurora' | 'porcelain';
+        syntaxPreset?: 'theme' | 'neon' | 'pastel' | 'mono';
+        glassOpacity?: number;
+        chatColumnOverlay?: 'none' | 'aurora' | 'stars' | 'sakura' | 'rain' | 'snow' | 'fireflies' | 'cyber';
+        chatColumnOpacity?: number;
+        customColors?: Record<string, string>;
+        seeds?: Record<string, string>;
+      };
+      const mode: ThemeMode = args.mode ?? (parsed.mode === 'light' ? 'light' : 'dark');
+      const st = stateStore.get();
+      const ms = st[mode];
+
+      if (parsed.themeStyle) ms.themeStyle = parsed.themeStyle;
+      if (parsed.materialPreset) ms.materialPreset = parsed.materialPreset;
+      if (parsed.syntaxPreset) ms.syntaxPreset = parsed.syntaxPreset;
+      if (typeof parsed.glassOpacity === 'number') {
+        ms.glassOpacity = Math.max(0.35, Math.min(0.98, parsed.glassOpacity));
+      }
+      if (parsed.chatColumnOverlay) ms.chatColumnOverlay = parsed.chatColumnOverlay;
+      if (typeof parsed.chatColumnOpacity === 'number') {
+        ms.chatColumnOpacity = Math.max(0.05, Math.min(0.85, parsed.chatColumnOpacity));
+      }
+
+      const hex6 = (v?: string) => (v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined);
+      const srcColors = parsed.customColors ?? parsed.seeds ?? {};
+      ms.customColors = {
+        background: hex6(srcColors.background),
+        foreground: hex6(srcColors.foreground),
+        primary: hex6(srcColors.primary),
+        link: hex6(srcColors.link),
+        codeForeground: hex6(srcColors.codeForeground),
+        homeGlow: hex6(srcColors.homeGlow?.slice(0, 7)),
+      };
+      ms.adaptivePalette = false;
+
+      st.activeMode = mode;
+      writeActiveThemeFiles(pluginRoot, st);
+      stateStore.save();
+
+      const msg = `Imported custom theme into ${mode} mode and hot-reloaded.`;
+      return { content: [{ type: 'text', text: msg }], structuredContent: { message: msg } };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `Invalid theme JSON: ${err instanceof Error ? err.message : String(err)}` }],
+      };
+    }
   },
 );
 

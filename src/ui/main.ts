@@ -3,10 +3,11 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import { initStarlightCompanion, type CompanionController } from './companion.js';
+import { I18N, LANG_CYCLE, LANG_LABELS, type Lang } from './i18n.js';
 
 type ThemeMode = 'dark' | 'light';
 type SurfaceTarget = 'home' | 'chat' | 'both';
-type Lang = 'zh' | 'en';
 
 interface StudioWallpaper {
   id: string;
@@ -27,10 +28,21 @@ interface StudioWallpaper {
 
 interface SurfaceFilters {
   fitMode?: 'cover' | 'contain-blur' | 'fit-center';
+  focalX?: number;
+  focalY?: number;
   blur: number;
   brightness: number;
   saturation: number;
   vignette: boolean;
+}
+
+interface CustomThemeColors {
+  background?: string | null;
+  foreground?: string | null;
+  primary?: string | null;
+  link?: string | null;
+  codeForeground?: string | null;
+  homeGlow?: string | null;
 }
 
 interface ModeState {
@@ -52,7 +64,10 @@ interface ModeState {
   };
   chatColumnOverlay: 'none' | 'aurora' | 'stars' | 'sakura' | 'rain' | 'snow' | 'fireflies' | 'cyber';
   chatColumnOpacity: number;
-  themeStyle: 'adaptive' | 'liquid-glass' | 'tokyo-night' | 'catppuccin' | 'nord' | 'vesper' | 'sakura-light';
+  themeStyle: string;
+  materialPreset?: 'crystal' | 'velvet' | 'aurora' | 'porcelain';
+  syntaxPreset?: 'theme' | 'neon' | 'pastel' | 'mono';
+  customColors?: CustomThemeColors;
   glassOpacity: number;
   adaptivePalette: boolean;
   accentHex: string | null;
@@ -93,6 +108,25 @@ interface AudioStatus {
   volume: number;
 }
 
+interface CuratedSkinMeta {
+  id: string;
+  modeDefault: ThemeMode;
+  nameZh: string;
+  nameTw: string;
+  nameEn: string;
+  nameJa: string;
+  descZh: string;
+  descEn: string;
+  recommendedOverlay: string;
+  recommendedGlass: number;
+  swatches: [string, string, string, string];
+}
+
+interface ThemePreviewData {
+  seeds: Record<string, string | undefined>;
+  syntax?: Record<string, string>;
+}
+
 interface StudioPayload {
   ffmpegAvailable: boolean;
   ffplayAvailable?: boolean;
@@ -100,13 +134,15 @@ interface StudioPayload {
   detectedSteamDirs: string[];
   customFolders: string[];
   topTags: Array<{ tag: string; count: number }>;
+  curatedSkins?: CuratedSkinMeta[];
+  themePreviews?: { dark: ThemePreviewData; light: ThemePreviewData };
   totalCount: number;
   filteredCount: number;
   page: number;
   totalPages: number;
   wallpapers: StudioWallpaper[];
   state: {
-    language: 'auto' | 'zh' | 'en';
+    language: 'auto' | Lang;
     activeMode: ThemeMode;
     dark: ModeState;
     light: ModeState;
@@ -114,6 +150,7 @@ interface StudioPayload {
     playlists: Playlist[];
     rotation: RotationConfig;
     audio: AudioConfig;
+    curatedPackInstalled?: boolean;
     videoOptions: {
       enableAnimated: boolean;
       durationSec: number;
@@ -142,7 +179,6 @@ interface PreviewPayload {
   kind: StudioWallpaper['kind'];
   hasScenePkg?: boolean;
   extractedFromPkg?: boolean;
-  pkgSourceEntry?: string | null;
   tags: string[];
   fileSizeBytes?: number;
   width?: number | null;
@@ -157,259 +193,11 @@ interface PreviewPayload {
   previewDataUrl?: string | null;
 }
 
-const I18N: Record<Lang, Record<string, string>> = {
-  zh: {
-    next: '下一张',
-    shuffle: '随机换',
-    rescan: '重新扫描',
-    tabBrowse: '壁纸库',
-    tabAppearance: '视觉与滤镜',
-    tabPlaylists: '播放列表与轮换',
-    tabLibrary: '来源、导入与预设',
-    mode: '模式',
-    dark: '深色',
-    light: '浅色',
-    applyTo: '应用到',
-    both: '首页+聊天',
-    home: '首页',
-    chat: '聊天',
-    clear: '清空',
-    searchPlaceholder: '搜索壁纸名称、标签或 Workshop ID…',
-    srcAll: '全部',
-    srcSteam: 'Steam',
-    srcLocal: '本地',
-    srcBuiltin: '内置',
-    srcFav: '★ 收藏',
-    kindAll: '全部类型',
-    kindVideo: '视频',
-    kindScene: 'Scene (.pkg)',
-    kindImage: '静态图',
-    kindSvg: '动态 SVG',
-    sortDefault: '排序：默认',
-    sortNameAsc: '名称 A → Z',
-    sortNameDesc: '名称 Z → A',
-    sortSize: '体积最大优先',
-    sortNewest: '最新修改优先',
-    sortFav: '收藏置顶优先',
-    plAll: '全部播放列表',
-    emptyTitle: '没有找到匹配的壁纸',
-    emptyHint: '请调整筛选条件，或在「来源、导入与预设」中添加文件夹或单文件。',
-    prev: '上一页',
-    nextPage: '下一页',
-    apply: '应用',
-    openFolder: '打开文件夹',
-    steamPage: 'Steam 工坊 ↗',
-    cardGlass: '液态玻璃质感 & 配色基底',
-    themeStyle: '配色风格基底',
-    styleAdaptive: '自适应（从壁纸提取）',
-    styleGlass: '液态玻璃（高通透）',
-    glassOpacity: '卡片与侧边栏不透明度',
-    adaptiveColor: '从壁纸主色自动生成强调色',
-    customAccent: '自定义强调色',
-    auto: '自动',
-    svgOverlay: '聊天阅读栏动态氛围前景',
-    ovNone: '无',
-    ovAurora: '极光边缘流光',
-    ovStars: '微闪星海边框',
-    ovSakura: '樱花花瓣飘落',
-    ovRain: '细雨斜落',
-    ovSnow: '冬日飘雪',
-    ovFireflies: '暖光萤火虫',
-    ovCyber: '赛博霓虹扫描线',
-    overlayOpacity: '氛围层透明度',
-    cardHomeFilters: '首页（Home）视觉后期',
-    cardChatFilters: '聊天区（Chat）视觉后期',
-    presetReadable: '一键护眼毛玻璃',
-    fitMode: '画面适配比例',
-    fitCover: '铺满裁剪（默认）',
-    fitContainBlur: '完整画面 + 柔光模糊衬底（防裁切）',
-    fitCenter: '居中缩放留边（防过度放大）',
-    opacity: '背景透明度',
-    blur: '毛玻璃高斯模糊',
-    brightness: '暗化 / 提亮',
-    saturation: '色彩饱和度',
-    vignette: '电影感暗角',
-    rendering: '像素渲染模式',
-    renderAuto: '平滑（默认）',
-    renderPixel: '像素画锐化',
-    cardVideo: '视频动态 WebP & Scene 原画解包',
-    extractPkg: '自动从 Steam scene.pkg 解包 4K/2K 原画',
-    animatedWebp: '将视频 / GIF 转为循环动态 WebP',
-    crossfadeLoop: '视频首尾无缝淡入淡出循环',
-    loopDuration: '循环片段时长',
-    fps: '帧率',
-    maxWidth: '最大宽度',
-    clipStart: '截取起始时间',
-    saveAppearance: '保存设置、重新烘焙滤镜并热重载',
-    cardAudio: '壁纸声音 & 自定义背景音乐',
-    audioEnabled: '后台循环播放壁纸原声（切壁纸自动换音轨）',
-    audioMuted: '静音',
-    audioVolume: '音量',
-    customAudioLabel: '自定义背景音轨 / 白噪音路径（可选，如雨声 .mp3）',
-    applyAudio: '应用声音',
-    preferCustomAudio: '优先使用自定义背景音（覆盖壁纸原声）',
-    cardRotation: '定时自动轮换壁纸',
-    rotEnabled: '开启后台定时轮换',
-    rotInterval: '轮换间隔',
-    rotOrder: '轮换顺序',
-    rotRandom: '随机切换',
-    rotSeq: '顺序循环',
-    rotPool: '轮换来源列表',
-    saveRotation: '保存定时计划',
-    pause: '暂停',
-    resume: '恢复',
-    cardPlaylists: '自定义播放列表',
-    playlistHint: '创建不同主题的播放列表，点击任意壁纸缩略图即可加入对应列表。',
-    create: '新建',
-    cardImport: '单文件快速导入',
-    importHint: '粘贴任意本地图片/视频/GIF/SVG 路径（自动去除双引号），或直接拖拽文件到下方。',
-    importBtn: '导入',
-    importApplyNow: '导入后立即应用到当前目标',
-    dropHint: '拖拽图片 / SVG / 短视频到此处（≤ 6 MiB）或点击选择文件',
-    cardSteam: '自动发现的 Steam Wallpaper Engine 目录',
-    steamHint: '自动读取 Windows 注册表与 libraryfolders.vdf 定位工坊 431960。',
-    cardFolders: '自定义本地壁纸文件夹',
-    addFolder: '添加目录',
-    cardPresets: '已保存的主题预设快照',
-    presetHint: '将当前壁纸、滤镜与配色保存为独立的 Antigravity 主题预设。',
-    saveCurrent: '保存当前预设',
-    remove: '移除',
-    delete: '删除',
-    browse: '浏览',
-    allTags: '全部标签',
-    pkgUnpackedBadge: '已从 scene.pkg 解包原画',
-    addToPlaylist: '加入播放列表：',
-    none: '无',
-  },
-  en: {
-    next: 'Next',
-    shuffle: 'Shuffle',
-    rescan: 'Rescan',
-    tabBrowse: 'Wallpapers',
-    tabAppearance: 'Visuals & Filters',
-    tabPlaylists: 'Playlists & Rotation',
-    tabLibrary: 'Sources & Import',
-    mode: 'Mode',
-    dark: 'Dark',
-    light: 'Light',
-    applyTo: 'Apply To',
-    both: 'Both',
-    home: 'Home',
-    chat: 'Chat',
-    clear: 'Clear',
-    searchPlaceholder: 'Search wallpapers, tags, workshop ID…',
-    srcAll: 'All',
-    srcSteam: 'Steam',
-    srcLocal: 'Local',
-    srcBuiltin: 'Built-in',
-    srcFav: '★ Favorites',
-    kindAll: 'All types',
-    kindVideo: 'Video',
-    kindScene: 'Scene (.pkg)',
-    kindImage: 'Image',
-    kindSvg: 'Animated SVG',
-    sortDefault: 'Sort: Default',
-    sortNameAsc: 'Name A → Z',
-    sortNameDesc: 'Name Z → A',
-    sortSize: 'Largest first',
-    sortNewest: 'Newest modified',
-    sortFav: 'Favorites first',
-    plAll: 'All playlists',
-    emptyTitle: 'No wallpapers matched this filter.',
-    emptyHint: 'Adjust filters or add folders / files under Sources & Import.',
-    prev: 'Previous',
-    nextPage: 'Next',
-    apply: 'Apply',
-    openFolder: 'Open Folder',
-    steamPage: 'Steam Workshop ↗',
-    cardGlass: 'Liquid Glass & Theme Style',
-    themeStyle: 'Palette Base',
-    styleAdaptive: 'Adaptive (From Wallpaper)',
-    styleGlass: 'Liquid Glass (Translucent)',
-    glassOpacity: 'Card & Sidebar Opacity',
-    adaptiveColor: 'Extract accent color from wallpaper',
-    customAccent: 'Custom Accent Color',
-    auto: 'Auto',
-    svgOverlay: 'Animated SVG Atmosphere',
-    ovNone: 'None',
-    ovAurora: 'Aurora Edge Glow',
-    ovStars: 'Starfield Frame',
-    ovSakura: 'Falling Sakura',
-    ovRain: 'Gentle Rain',
-    ovSnow: 'Drifting Snow',
-    ovFireflies: 'Warm Fireflies',
-    ovCyber: 'Cyber Scanlines',
-    overlayOpacity: 'Atmosphere Opacity',
-    cardHomeFilters: 'Home Surface Filters',
-    cardChatFilters: 'Chat Surface Filters',
-    presetReadable: 'Readable Glass',
-    fitMode: 'Framing / Scale',
-    fitCover: 'Cover (Fill)',
-    fitContainBlur: 'Full Frame + Soft Blur',
-    fitCenter: 'Scaled Center (Anti-Zoom)',
-    opacity: 'Opacity',
-    blur: 'Frosted Blur',
-    brightness: 'Dim / Brightness',
-    saturation: 'Saturation',
-    vignette: 'Cinematic Vignette',
-    rendering: 'Image Rendering',
-    renderAuto: 'Smooth (Auto)',
-    renderPixel: 'Pixel Art (Pixelated)',
-    cardVideo: 'Video WebP & Scene .pkg',
-    extractPkg: 'Unpack HD textures from Scene .pkg',
-    animatedWebp: 'Convert video/GIF to animated WebP',
-    crossfadeLoop: 'Seamless crossfade video loop',
-    loopDuration: 'Loop Duration',
-    fps: 'Frame Rate',
-    maxWidth: 'Max Width',
-    clipStart: 'Clip Start Offset',
-    saveAppearance: 'Save, Re-bake Filters & Hot-Reload',
-    cardAudio: 'Wallpaper Sound & Ambient BGM',
-    audioEnabled: 'Play wallpaper sound in background',
-    audioMuted: 'Mute',
-    audioVolume: 'Volume',
-    customAudioLabel: 'Custom Fallback / Override BGM Path (mp3/wav/ogg)',
-    applyAudio: 'Apply Audio',
-    preferCustomAudio: 'Override wallpaper sound with custom BGM',
-    cardRotation: 'Scheduled Auto-Rotation',
-    rotEnabled: 'Enable scheduled rotation',
-    rotInterval: 'Interval',
-    rotOrder: 'Order',
-    rotRandom: 'Random Shuffle',
-    rotSeq: 'Sequential',
-    rotPool: 'Playlist Source',
-    saveRotation: 'Save Schedule',
-    pause: 'Pause',
-    resume: 'Resume',
-    cardPlaylists: 'Custom Playlists',
-    playlistHint: 'Create themed playlists, then add wallpapers from any preview modal.',
-    create: 'Create',
-    cardImport: 'Quick Single-File Import',
-    importHint: 'Paste any local image/video/GIF/SVG path (quotes auto-stripped) or drop a file below.',
-    importBtn: 'Import',
-    importApplyNow: 'Apply immediately after import',
-    dropHint: 'Drop image / SVG / short clip here (≤ 6 MiB) or click to pick',
-    cardSteam: 'Detected Steam Wallpaper Engine Paths',
-    steamHint: 'Auto-scans Windows registry & libraryfolders.vdf for Workshop ID 431960.',
-    cardFolders: 'Custom Local Wallpaper Folders',
-    addFolder: 'Add Folder',
-    cardPresets: 'Saved Theme Presets',
-    presetHint: 'Snapshot your active wallpaper, filters & palette as an independent Antigravity theme preset.',
-    saveCurrent: 'Save Current',
-    remove: 'Remove',
-    delete: 'Delete',
-    browse: 'Browse',
-    allTags: 'All Tags',
-    pkgUnpackedBadge: 'Unpacked HD from scene.pkg',
-    addToPlaylist: 'Playlists:',
-    none: 'None',
-  },
-};
-
-const app = new App({ name: 'Antigravity Wallpaper Engine', version: '2.0.0' }, {});
+const app = new App({ name: 'Antigravity Wallpaper & Theme Studio', version: '3.0.0' }, {});
 
 let currentData: StudioPayload | null = null;
 let currentPreview: PreviewPayload | null = null;
+let companion: CompanionController | null = null;
 let selectedMode: ThemeMode = 'dark';
 let selectedSurface: SurfaceTarget = 'both';
 let sourceFilter = 'all';
@@ -423,6 +211,7 @@ let uiLang: Lang = 'zh';
 let hostLocale = 'en';
 let busy = false;
 let toastTimer: number | null = null;
+let undoHandler: (() => Promise<void>) | null = null;
 let searchDebounce: number | null = null;
 
 function $(id: string): HTMLElement {
@@ -441,14 +230,24 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function showToast(msg: string, duration = 3800): void {
+function showToast(msg: string, duration = 4200, onUndo?: () => Promise<void>): void {
   const el = $('toast');
-  el.textContent = msg;
+  const txt = $('toast-text');
+  const undoBtn = $('toast-undo');
+  txt.textContent = msg;
+  undoHandler = onUndo ?? null;
+  if (onUndo) {
+    undoBtn.textContent = uiLang === 'en' ? 'Undo' : uiLang === 'ja' ? '元に戻す' : '撤销';
+    undoBtn.classList.remove('hidden');
+  } else {
+    undoBtn.classList.add('hidden');
+  }
   el.classList.remove('hidden');
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     el.classList.add('hidden');
-  }, duration);
+    undoHandler = null;
+  }, onUndo ? Math.max(duration, 6000) : duration);
 }
 
 function formatBytes(bytes?: number): string {
@@ -458,7 +257,7 @@ function formatBytes(bytes?: number): string {
 }
 
 function sourceLabel(src: StudioWallpaper['source']): string {
-  if (uiLang === 'zh') {
+  if (uiLang === 'zh' || uiLang === 'tw') {
     switch (src) {
       case 'steam-workshop': return 'Steam 工坊';
       case 'steam-default': return 'Steam 内置';
@@ -474,21 +273,33 @@ function sourceLabel(src: StudioWallpaper['source']): string {
   }
 }
 
+function skinTitle(s: CuratedSkinMeta): string {
+  if (uiLang === 'zh') return s.nameZh;
+  if (uiLang === 'tw') return s.nameTw;
+  if (uiLang === 'ja') return s.nameJa;
+  return s.nameEn;
+}
+
 function applyI18n(): void {
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n!;
     el.textContent = t(key);
   });
   ($('search-input') as HTMLInputElement).placeholder = t('searchPlaceholder');
-  $('btn-lang').textContent = uiLang === 'zh' ? 'EN' : '中文';
+  $('btn-lang').textContent = LANG_LABELS[uiLang];
+  companion?.setLanguage(uiLang);
 }
 
 function syncLanguageFromState(): void {
   const pref = currentData?.state.language ?? 'auto';
-  if (pref === 'zh' || pref === 'en') {
+  if (pref === 'zh' || pref === 'tw' || pref === 'en' || pref === 'ja') {
     uiLang = pref;
   } else {
-    uiLang = hostLocale.toLowerCase().includes('zh') || navigator.language.toLowerCase().includes('zh') ? 'zh' : 'en';
+    const loc = (hostLocale || navigator.language || 'en').toLowerCase();
+    if (loc.includes('zh-tw') || loc.includes('zh-hk') || loc.includes('hant')) uiLang = 'tw';
+    else if (loc.includes('zh')) uiLang = 'zh';
+    else if (loc.includes('ja')) uiLang = 'ja';
+    else uiLang = 'en';
   }
   applyI18n();
 }
@@ -547,13 +358,13 @@ function renderCountdown(): void {
 
   if (!rot.enabled) {
     pill.classList.add('hidden');
-    hint.textContent = uiLang === 'zh' ? '定时轮换未开启。' : 'Auto-rotation is off.';
+    hint.textContent = uiLang === 'en' ? 'Auto-rotation is off.' : '定时轮换未开启。';
     return;
   }
   if (rot.paused) {
     pill.classList.remove('hidden');
-    pill.textContent = uiLang === 'zh' ? '⏸ 轮换已暂停' : '⏸ Paused';
-    hint.textContent = uiLang === 'zh' ? '定时轮换已暂停，点击恢复继续。' : 'Auto-rotation paused.';
+    pill.textContent = uiLang === 'en' ? '⏸ Paused' : '⏸ 轮换已暂停';
+    hint.textContent = uiLang === 'en' ? 'Auto-rotation paused.' : '定时轮换已暂停，点击恢复继续。';
     return;
   }
   pill.classList.remove('hidden');
@@ -564,9 +375,9 @@ function renderCountdown(): void {
     const clock = `${m}:${String(s).padStart(2, '0')}`;
     pill.textContent = `⏱ ${clock}`;
     hint.textContent =
-      uiLang === 'zh'
-        ? `每 ${rot.intervalMinutes} 分钟自动切换 · 距离下次切换还有 ${clock}`
-        : `Every ${rot.intervalMinutes} min · Next swap in ${clock}`;
+      uiLang === 'en'
+        ? `Every ${rot.intervalMinutes} min · Next swap in ${clock}`
+        : `每 ${rot.intervalMinutes} 分钟自动切换 · 距离下次切换还有 ${clock}`;
   } else {
     pill.textContent = `⏱ ${rot.intervalMinutes}m`;
   }
@@ -589,7 +400,6 @@ function renderActiveBar(): void {
     `${escapeHtml(t('home'))}: <strong>${escapeHtml(homeName)}</strong> (${Math.round(modeState.home.opacity * 100)}%) · ` +
     `${escapeHtml(t('chat'))}: <strong>${escapeHtml(chatName)}</strong> (${Math.round(modeState.chat.opacity * 100)}%)`;
 
-  // Mini audio control bar
   const audio = currentData.state.audio;
   const st = currentData.audioStatus;
   const mini = $('audio-mini');
@@ -606,12 +416,118 @@ function renderActiveBar(): void {
     label.textContent = `♪ ${st.trackLabel}`;
     label.title = st.trackLabel;
   } else if (isOn) {
-    label.textContent = uiLang === 'zh' ? '当前无音轨' : 'No audio';
+    label.textContent = uiLang === 'en' ? 'No audio' : '当前无音轨';
     label.title = label.textContent;
   } else {
-    label.textContent = uiLang === 'zh' ? '声音关' : 'Muted';
+    label.textContent = uiLang === 'en' ? 'Muted' : '声音关';
     label.title = label.textContent;
   }
+}
+
+function renderThemeStudio(): void {
+  if (!currentData) return;
+  const ms = currentData.state[selectedMode];
+  const prev = currentData.themePreviews?.[selectedMode];
+
+  $('active-skin-badge').textContent = `${ms.themeStyle} · ${ms.materialPreset ?? 'velvet'}`;
+
+  // Update Live Mini Antigravity Preview
+  if (prev?.seeds) {
+    const s = prev.seeds;
+    const syn = prev.syntax ?? {};
+    const mpMain = $('mp-main');
+    const mpSidebar = $('mp-sidebar');
+    const mpCard = $('mp-card');
+    const mpGlow = $('mp-glow');
+    const mpFg = $('mp-fg');
+    const mpLink = $('mp-link');
+    const mpPrimary = $('mp-primary');
+    const mpCodeFg = $('mp-code-fg');
+
+    mpMain.style.background = s.background ?? '#0e1118';
+    mpMain.style.color = s.foreground ?? '#eef2ff';
+    mpSidebar.style.background = s.sidebar ?? '#0b0e14';
+    mpSidebar.style.color = s.foreground ?? '#eef2ff';
+    mpCard.style.background = s.card ?? '#161b26';
+    mpCard.style.borderColor = s.cardBorder ?? 'rgba(148,163,184,0.25)';
+    mpGlow.style.background = s.homeGlow ?? 'rgba(56,189,248,0.28)';
+    mpFg.style.color = s.foreground ?? '#eef2ff';
+    mpLink.style.color = s.link ?? s.primary ?? '#38bdf8';
+    mpPrimary.style.background = s.primary ?? '#38bdf8';
+    mpPrimary.style.color = s.primaryForeground ?? '#0b1020';
+    mpCodeFg.style.color = s.codeForeground ?? '#a78bfa';
+
+    $('mp-syn-kw').style.color = syn.keyword ?? '#c084fc';
+    $('mp-syn-fn').style.color = syn.function ?? '#38bdf8';
+    $('mp-syn-var').style.color = syn.variable ?? s.foreground ?? '#e2e8f0';
+    $('mp-syn-str').style.color = syn.string ?? '#4ade80';
+    $('mp-syn-cmt').style.color = syn.comment ?? '#94a3b8';
+
+    // Sync color pickers
+    ($('cc-bg') as HTMLInputElement).value = (s.background ?? '#0e1118').slice(0, 7);
+    ($('cc-fg') as HTMLInputElement).value = (s.foreground ?? '#eef2ff').slice(0, 7);
+    ($('cc-primary') as HTMLInputElement).value = (s.primary ?? '#38bdf8').slice(0, 7);
+    ($('cc-link') as HTMLInputElement).value = (s.link ?? '#67e8f9').slice(0, 7);
+    ($('cc-code') as HTMLInputElement).value = (s.codeForeground ?? '#a78bfa').slice(0, 7);
+    ($('cc-glow') as HTMLInputElement).value = (s.homeGlow ?? '#38bdf8').slice(0, 7);
+  }
+
+  ($('syntax-preset-select') as HTMLSelectElement).value = ms.syntaxPreset ?? 'theme';
+
+  // Quick 4-tier Matrix highlight
+  document.querySelectorAll('#matrix-material button').forEach((b) => {
+    b.classList.toggle('active', (b as HTMLElement).dataset.mat === (ms.materialPreset ?? 'velvet'));
+  });
+  document.querySelectorAll('#matrix-blur button').forEach((b) => {
+    b.classList.toggle('active', Number((b as HTMLElement).dataset.blur) === Math.round(ms.chat.filters?.blur ?? 0));
+  });
+  document.querySelectorAll('#matrix-dim button').forEach((b) => {
+    b.classList.toggle('active', Math.abs(Number((b as HTMLElement).dataset.dim) - (ms.chat.filters?.brightness ?? 0)) < 0.03);
+  });
+
+  // Render Curated Theme Gallery
+  const gallery = $('theme-gallery');
+  const skins = currentData.curatedSkins ?? [];
+  gallery.innerHTML = skins
+    .map((sk) => {
+      const active = ms.themeStyle === sk.id;
+      const [cBg, cCard, cPri, cAcc] = sk.swatches;
+      const title = skinTitle(sk);
+      const desc = uiLang === 'en' ? sk.descEn : sk.descZh;
+      return `
+        <article class="skin-card ${active ? 'is-active' : ''}" data-skin="${escapeHtml(sk.id)}" data-mode="${sk.modeDefault}">
+          <div class="skin-cover" style="background:${cBg}">
+            <div class="skin-cover-side" style="background:${cCard}">
+              <span style="background:${cPri}"></span>
+              <span style="background:${cAcc}"></span>
+              <span style="background:${cAcc}"></span>
+            </div>
+            <div class="skin-cover-main">
+              <div class="skin-cover-bar" style="background:${cCard};border:1px solid ${cPri}55"></div>
+              <div class="skin-cover-pills">
+                <span style="background:${cPri}"></span>
+                <span style="background:${cAcc}"></span>
+              </div>
+            </div>
+          </div>
+          <div class="skin-body">
+            <div class="skin-title-row">
+              <span class="skin-name">${escapeHtml(title)}</span>
+              <span class="badge">${sk.modeDefault}</span>
+            </div>
+            <div class="skin-desc">${escapeHtml(desc)}</div>
+            <div class="skin-swatches">
+              ${sk.swatches.map((hex) => `<span class="skin-swatch" style="background:${hex}" title="${hex}"></span>`).join('')}
+            </div>
+            <div class="skin-actions">
+              <button class="btn btn-primary" data-skin-action="apply">${escapeHtml(t('applySkin'))}</button>
+              <button class="btn btn-secondary" data-skin-action="apply-atmo">${escapeHtml(t('applySkinAtmo'))}</button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
 }
 
 function renderTagBarAndPlaylistFilter(): void {
@@ -633,7 +549,6 @@ function renderTagBarAndPlaylistFilter(): void {
     tagBar.innerHTML = allChip + rest;
   }
 
-  // Playlist filter dropdown
   const plFilter = $('playlist-filter') as HTMLSelectElement;
   const prevVal = playlistFilter;
   plFilter.innerHTML =
@@ -652,12 +567,12 @@ function renderGrid(): void {
   const modeState = currentData.state[selectedMode];
 
   const ffBadge = currentData.ffmpegAvailable
-    ? uiLang === 'zh' ? 'FFmpeg 就绪' : 'FFmpeg ready'
-    : uiLang === 'zh' ? '未检测到 FFmpeg' : 'FFmpeg missing';
+    ? uiLang === 'en' ? 'FFmpeg ready' : 'FFmpeg 就绪'
+    : uiLang === 'en' ? 'FFmpeg missing' : '未检测到 FFmpeg';
   $('status-subtitle').textContent =
-    uiLang === 'zh'
-      ? `共 ${currentData.totalCount} 张壁纸 · ${currentData.detectedSteamDirs.length} 个 Steam 目录 · ${ffBadge}`
-      : `${currentData.totalCount} wallpapers · ${currentData.detectedSteamDirs.length} Steam dir(s) · ${ffBadge}`;
+    uiLang === 'en'
+      ? `${currentData.totalCount} wallpapers · ${currentData.curatedSkins?.length ?? 0} themes · ${currentData.detectedSteamDirs.length} Steam dir(s) · ${ffBadge}`
+      : `${currentData.totalCount} 张壁纸 · ${currentData.curatedSkins?.length ?? 0} 套主题 · ${currentData.detectedSteamDirs.length} 个 Steam 目录 · ${ffBadge}`;
 
   if (currentData.wallpapers.length === 0) {
     grid.innerHTML = '';
@@ -680,7 +595,7 @@ function renderGrid(): void {
 
         return `
           <article class="wp-card ${isHome || isChat ? 'is-active' : ''}" data-id="${escapeHtml(wp.id)}">
-            <div class="thumb-wrap" data-action="preview" title="${uiLang === 'zh' ? '点击查看大图预览' : 'Click for HD preview'}">
+            <div class="thumb-wrap" data-action="preview" title="${uiLang === 'en' ? 'Click for HD preview' : '点击查看大图预览'}">
               ${thumbHtml}
               <div class="badges-tl">
                 <span class="badge ${wp.animatedCapable ? 'animated' : ''}">${escapeHtml(wp.kind)}</span>
@@ -713,9 +628,9 @@ function renderGrid(): void {
   }
 
   $('page-info').textContent =
-    uiLang === 'zh'
-      ? `第 ${currentData.page} / ${Math.max(1, currentData.totalPages)} 页（匹配 ${currentData.filteredCount} 张）`
-      : `Page ${currentData.page} / ${Math.max(1, currentData.totalPages)} (${currentData.filteredCount} items)`;
+    uiLang === 'en'
+      ? `Page ${currentData.page} / ${Math.max(1, currentData.totalPages)} (${currentData.filteredCount} items)`
+      : `第 ${currentData.page} / ${Math.max(1, currentData.totalPages)} 页（匹配 ${currentData.filteredCount} 张）`;
   ($('btn-prev-page') as HTMLButtonElement).disabled = currentData.page <= 1;
   ($('btn-next-page') as HTMLButtonElement).disabled = currentData.page >= currentData.totalPages;
 }
@@ -725,21 +640,24 @@ function renderSettings(): void {
   const ms = currentData.state[selectedMode];
   const v = currentData.state.videoOptions;
 
-  ($('theme-style-select') as HTMLSelectElement).value = ms.themeStyle ?? 'adaptive';
   const glassPct = Math.round((ms.glassOpacity ?? 0.84) * 100);
   ($('glass-opacity') as HTMLInputElement).value = String(glassPct);
   $('glass-opacity-val').textContent = `${glassPct}%`;
-
   ($('adaptive-toggle') as HTMLInputElement).checked = ms.adaptivePalette;
   ($('accent-color') as HTMLInputElement).value = ms.accentHex ?? '#38bdf8';
-
   ($('overlay-select') as HTMLSelectElement).value = ms.chatColumnOverlay;
   const ovPct = Math.round(ms.chatColumnOpacity * 100);
   ($('overlay-opacity') as HTMLInputElement).value = String(ovPct);
   $('overlay-opacity-val').textContent = `${ovPct}%`;
 
-  // Home filters
+  // Home
   ($('home-fit') as HTMLSelectElement).value = ms.home.filters?.fitMode ?? 'cover';
+  const hfx = Math.round(ms.home.filters?.focalX ?? 50);
+  const hfy = Math.round(ms.home.filters?.focalY ?? 50);
+  ($('home-fx') as HTMLInputElement).value = String(hfx);
+  $('home-fx-val').textContent = `${hfx}%`;
+  ($('home-fy') as HTMLInputElement).value = String(hfy);
+  $('home-fy-val').textContent = `${hfy}%`;
   const homePct = Math.round(ms.home.opacity * 100);
   ($('home-opacity') as HTMLInputElement).value = String(homePct);
   $('home-opacity-val').textContent = `${homePct}%`;
@@ -754,8 +672,14 @@ function renderSettings(): void {
   ($('home-vignette') as HTMLInputElement).checked = Boolean(ms.home.filters?.vignette);
   ($('rendering-select') as HTMLSelectElement).value = ms.home.rendering;
 
-  // Chat filters
+  // Chat
   ($('chat-fit') as HTMLSelectElement).value = ms.chat.filters?.fitMode ?? 'cover';
+  const cfx = Math.round(ms.chat.filters?.focalX ?? 50);
+  const cfy = Math.round(ms.chat.filters?.focalY ?? 50);
+  ($('chat-fx') as HTMLInputElement).value = String(cfx);
+  $('chat-fx-val').textContent = `${cfx}%`;
+  ($('chat-fy') as HTMLInputElement).value = String(cfy);
+  $('chat-fy-val').textContent = `${cfy}%`;
   const chatPct = Math.round(ms.chat.opacity * 100);
   ($('chat-opacity') as HTMLInputElement).value = String(chatPct);
   $('chat-opacity-val').textContent = `${chatPct}%`;
@@ -783,12 +707,12 @@ function renderSettings(): void {
   $('video-start-val').textContent = `${v.startSec}s`;
 
   $('ffmpeg-hint').textContent = currentData.ffmpegAvailable
-    ? uiLang === 'zh'
-      ? 'FFmpeg 已就绪：支持视频/GIF 动态 WebP、无缝循环、毛玻璃模糊与 scene.pkg 纹理转换。'
-      : 'FFmpeg ready: supports animated WebP, crossfade loops, blur/color filters & scene.pkg.'
-    : uiLang === 'zh'
-      ? '未检测到 FFmpeg：静态图片与内置动态 SVG 仍可正常使用。'
-      : 'FFmpeg not found: static images & built-in SVGs still work.';
+    ? uiLang === 'en'
+      ? 'FFmpeg ready: animated WebP, crossfade loops, focal framing, blur/color filters & scene.pkg.'
+      : 'FFmpeg 已就绪：支持动态 WebP、无缝循环、焦点构图、毛玻璃滤镜与 scene.pkg 解包。'
+    : uiLang === 'en'
+      ? 'FFmpeg not found: static images & built-in SVGs still work.'
+      : '未检测到 FFmpeg：静态图片与内置动态 SVG 仍可正常使用。';
 
   // Audio card
   const audio = currentData.state.audio;
@@ -802,16 +726,16 @@ function renderSettings(): void {
   }
   const ffplayOk = currentData.ffplayAvailable !== false;
   $('audio-status-hint').textContent = !ffplayOk
-    ? uiLang === 'zh'
-      ? '未检测到 ffplay：请安装完整版 FFmpeg（含 ffplay）以启用壁纸声音。'
-      : 'ffplay not found: install full FFmpeg (including ffplay) for audio playback.'
+    ? uiLang === 'en'
+      ? 'ffplay not found: install full FFmpeg for audio playback.'
+      : '未检测到 ffplay：请安装完整版 FFmpeg 以启用壁纸声音。'
     : currentData.audioStatus?.playing && currentData.audioStatus.trackLabel
-      ? uiLang === 'zh'
-        ? `正在后台循环播放：${currentData.audioStatus.trackLabel}（关闭面板后仍继续播放）`
-        : `Playing in background: ${currentData.audioStatus.trackLabel} (continues after closing panel)`
-      : uiLang === 'zh'
-        ? '支持自动提取视频原声、Web 目录音效和 Steam scene.pkg 内嵌 BGM；关闭面板后仍后台播放。'
-        : 'Plays video audio, folder sounds & Steam scene.pkg BGM in background even after closing this panel.';
+      ? uiLang === 'en'
+        ? `Playing in background: ${currentData.audioStatus.trackLabel}`
+        : `正在后台循环播放：${currentData.audioStatus.trackLabel}（关闭面板仍继续播放）`
+      : uiLang === 'en'
+        ? 'Plays video audio, folder sounds & Steam scene.pkg BGM in background.'
+        : '支持视频原声、Web 目录音效和 Steam scene.pkg 内嵌 BGM；关闭面板仍后台播放。';
 }
 
 function renderPlaylistsAndRotation(): void {
@@ -836,7 +760,7 @@ function renderPlaylistsAndRotation(): void {
 
   const list = $('playlists-list');
   if (currentData.state.playlists.length === 0) {
-    list.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'zh' ? '尚未创建播放列表' : 'No playlists yet.'}</span></li>`;
+    list.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'en' ? 'No playlists yet.' : '尚未创建播放列表'}</span></li>`;
   } else {
     list.innerHTML = currentData.state.playlists
       .map(
@@ -859,7 +783,7 @@ function renderSourcesAndPresets(): void {
 
   const steamList = $('steam-dirs-list');
   if (currentData.detectedSteamDirs.length === 0) {
-    steamList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'zh' ? '未自动检测到 Steam 目录，可在下方手动添加。' : 'No Steam dir detected; add manually below.'}</span></li>`;
+    steamList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'en' ? 'No Steam dir detected.' : '未自动检测到 Steam 目录，可在下方手动添加。'}</span></li>`;
   } else {
     steamList.innerHTML = currentData.detectedSteamDirs
       .map(
@@ -874,7 +798,7 @@ function renderSourcesAndPresets(): void {
 
   const customList = $('custom-folders-list');
   if (currentData.customFolders.length === 0) {
-    customList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'zh' ? '尚未添加自定义文件夹。' : 'No custom folders added yet.'}</span></li>`;
+    customList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'en' ? 'No custom folders added yet.' : '尚未添加自定义文件夹。'}</span></li>`;
   } else {
     customList.innerHTML = currentData.customFolders
       .map(
@@ -892,7 +816,7 @@ function renderSourcesAndPresets(): void {
 
   const presetsList = $('presets-list');
   if (currentData.state.presets.length === 0) {
-    presetsList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'zh' ? '尚未保存独立主题预设。' : 'No saved presets yet.'}</span></li>`;
+    presetsList.innerHTML = `<li class="path-item"><span class="muted">${uiLang === 'en' ? 'No saved presets yet.' : '尚未保存独立主题预设。'}</span></li>`;
   } else {
     presetsList.innerHTML = currentData.state.presets
       .map(
@@ -908,6 +832,7 @@ function renderSourcesAndPresets(): void {
 
 function renderAll(): void {
   renderActiveBar();
+  renderThemeStudio();
   renderTagBarAndPlaylistFilter();
   renderGrid();
   renderSettings();
@@ -916,7 +841,10 @@ function renderAll(): void {
 }
 
 async function applyWallpaperById(wallpaperId: string, surface: SurfaceTarget): Promise<void> {
-  showToast(uiLang === 'zh' ? '正在解包/转码并应用壁纸…' : 'Preparing & applying wallpaper…', 20000);
+  const prevHomeId = currentData?.state[selectedMode].home.wallpaperId ?? null;
+  const prevChatId = currentData?.state[selectedMode].chat.wallpaperId ?? null;
+
+  showToast(uiLang === 'en' ? 'Preparing & applying wallpaper…' : '正在解包/转码并应用壁纸…', 20000);
   const animated = ($('animated-toggle') as HTMLInputElement).checked;
   const rendering = ($('rendering-select') as HTMLSelectElement).value as 'auto' | 'pixelated';
   const res = await callTool<{ message?: string }>('apply_wallpaper', {
@@ -927,7 +855,44 @@ async function applyWallpaperById(wallpaperId: string, surface: SurfaceTarget): 
     rendering,
   });
   if (res) {
-    showToast(res.message ?? 'Applied!');
+    companion?.react('wallpaper');
+    const undoId = surface === 'chat' ? prevChatId : prevHomeId;
+    showToast(
+      res.message ?? 'Applied!',
+      6000,
+      undoId && undoId !== wallpaperId
+        ? async () => {
+            await callTool('apply_wallpaper', { wallpaperId: undoId, surface, mode: selectedMode });
+            await fetchStudioData(false);
+          }
+        : undefined,
+    );
+    await fetchStudioData(false);
+  }
+}
+
+async function applySkinWithUndo(skinId: string, mode: ThemeMode, withOverlay: boolean): Promise<void> {
+  const prevStyle = currentData?.state[mode].themeStyle;
+  const prevMat = currentData?.state[mode].materialPreset;
+  const res = await callTool<{ message?: string }>('apply_theme', {
+    themeStyle: skinId,
+    mode,
+    applyRecommendedOverlay: withOverlay,
+    resetCustomColors: true,
+  });
+  if (res) {
+    selectedMode = mode;
+    companion?.react('theme');
+    showToast(
+      res.message ?? 'Theme applied!',
+      6000,
+      prevStyle
+        ? async () => {
+            await callTool('apply_theme', { themeStyle: prevStyle, mode, materialPreset: prevMat });
+            await fetchStudioData(false);
+          }
+        : undefined,
+    );
     await fetchStudioData(false);
   }
 }
@@ -935,9 +900,9 @@ async function applyWallpaperById(wallpaperId: string, surface: SurfaceTarget): 
 async function openLightbox(wallpaperId: string): Promise<void> {
   const lb = $('lightbox');
   lb.classList.remove('hidden');
-  $('lb-title').textContent = uiLang === 'zh' ? '正在加载高清预览…' : 'Loading HD preview…';
+  $('lb-title').textContent = uiLang === 'en' ? 'Loading HD preview…' : '正在加载高清预览…';
   $('lb-meta').textContent = '';
-  $('lb-media').innerHTML = `<div class="thumb-fallback">${uiLang === 'zh' ? '正在解析高清预览 / scene.pkg 原画…' : 'Loading HD preview / scene.pkg texture…'}</div>`;
+  $('lb-media').innerHTML = `<div class="thumb-fallback">${uiLang === 'en' ? 'Loading HD preview / scene.pkg texture…' : '正在解析高清预览 / scene.pkg 原画…'}</div>`;
   $('lb-tags').innerHTML = '';
   $('lb-path').textContent = '';
   $('lb-playlist-row').innerHTML = '';
@@ -975,13 +940,8 @@ async function openLightbox(wallpaperId: string): Promise<void> {
   $('lb-fav').textContent = data.isFavorite ? '★' : '☆';
 
   const wsBtn = $('lb-workshop');
-  if (data.workshopUrl) {
-    wsBtn.classList.remove('hidden');
-  } else {
-    wsBtn.classList.add('hidden');
-  }
+  wsBtn.classList.toggle('hidden', !data.workshopUrl);
 
-  // Playlist toggles inside lightbox
   const playlists = currentData?.state.playlists ?? [];
   if (playlists.length > 0) {
     $('lb-playlist-row').innerHTML =
@@ -1003,14 +963,14 @@ function closeLightbox(): void {
 async function handleFileUpload(file: File): Promise<void> {
   if (file.size > 6 * 1024 * 1024) {
     showToast(
-      uiLang === 'zh'
-        ? '文件超过 6 MiB，请直接复制它的本地路径粘贴到上方输入框导入！'
-        : 'File exceeds 6 MiB. Paste its local path into the input above instead!',
+      uiLang === 'en'
+        ? 'File exceeds 6 MiB. Paste its local path into the input above instead!'
+        : '文件超过 6 MiB，请直接复制它的本地路径粘贴到上方输入框导入！',
       5000,
     );
     return;
   }
-  showToast(uiLang === 'zh' ? `正在导入 ${file.name}…` : `Importing ${file.name}…`, 15000);
+  showToast(uiLang === 'en' ? `Importing ${file.name}…` : `正在导入 ${file.name}…`, 15000);
   const reader = new FileReader();
   reader.onload = async () => {
     const dataUrl = String(reader.result || '');
@@ -1031,20 +991,47 @@ async function handleFileUpload(file: File): Promise<void> {
   reader.readAsDataURL(file);
 }
 
+const TAB_ORDER = ['browse', 'themes', 'appearance', 'playlists', 'library'];
+
 function switchTab(target: string): void {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.tab === target));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${target}`));
 }
 
 function bindEvents(): void {
-  // Tabs
+  // Tabs & keyboard shortcuts 1-5
   document.querySelectorAll('.tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => switchTab((tabBtn as HTMLElement).dataset.tab!));
   });
 
-  // Language toggle
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeLightbox();
+      return;
+    }
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const num = Number(e.key);
+    if (num >= 1 && num <= TAB_ORDER.length && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      switchTab(TAB_ORDER[num - 1]);
+    }
+  });
+
+  // Undo button on toast
+  $('toast-undo').addEventListener('click', async () => {
+    const fn = undoHandler;
+    undoHandler = null;
+    $('toast').classList.add('hidden');
+    if (fn) {
+      await fn();
+      showToast(uiLang === 'en' ? 'Reverted!' : '已撤销恢复。', 2500);
+    }
+  });
+
+  // 4-Language cycle toggle
   $('btn-lang').addEventListener('click', async () => {
-    uiLang = uiLang === 'zh' ? 'en' : 'zh';
+    const idx = LANG_CYCLE.indexOf(uiLang);
+    uiLang = LANG_CYCLE[(idx + 1) % LANG_CYCLE.length];
     applyI18n();
     renderAll();
     await callTool('ui_set_lang', { language: uiLang });
@@ -1063,6 +1050,138 @@ function bindEvents(): void {
     if (!btn || !btn.dataset.surface) return;
     selectedSurface = btn.dataset.surface as SurfaceTarget;
     renderActiveBar();
+  });
+
+  // Theme Studio: Quick 4-tier Matrix
+  $('matrix-material').addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-mat]') as HTMLElement | null;
+    if (!btn) return;
+    const mat = btn.dataset.mat!;
+    const res = await callTool<{ message?: string }>('apply_theme', {
+      mode: selectedMode,
+      materialPreset: mat,
+    });
+    if (res) {
+      companion?.react('theme');
+      showToast(res.message ?? 'Material updated.');
+      await fetchStudioData(false);
+    }
+  });
+
+  $('matrix-blur').addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-blur]') as HTMLElement | null;
+    if (!btn) return;
+    showToast(uiLang === 'en' ? 'Re-baking chat blur…' : '正在更新聊天区模糊度…', 15000);
+    const res = await callTool<{ message?: string }>('set_options', {
+      mode: selectedMode,
+      chatBlur: Number(btn.dataset.blur!),
+    });
+    if (res) {
+      showToast(res.message ?? 'Blur updated.');
+      await fetchStudioData(false);
+    }
+  });
+
+  $('matrix-dim').addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-dim]') as HTMLElement | null;
+    if (!btn) return;
+    showToast(uiLang === 'en' ? 'Re-baking chat brightness…' : '正在更新聊天区明暗…', 15000);
+    const res = await callTool<{ message?: string }>('set_options', {
+      mode: selectedMode,
+      chatBrightness: Number(btn.dataset.dim!),
+    });
+    if (res) {
+      showToast(res.message ?? 'Brightness updated.');
+      await fetchStudioData(false);
+    }
+  });
+
+  $('btn-skin-adaptive').addEventListener('click', () => void applySkinWithUndo('adaptive', selectedMode, false));
+  $('btn-skin-liquid').addEventListener('click', () => void applySkinWithUndo('liquid-glass', selectedMode, false));
+
+  // Curated Theme Gallery clicks
+  $('theme-gallery').addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-skin-action]') as HTMLElement | null;
+    const card = (e.target as HTMLElement).closest('.skin-card') as HTMLElement | null;
+    if (!btn || !card) return;
+    const skinId = card.dataset.skin!;
+    const skinMode = (card.dataset.mode as ThemeMode) || selectedMode;
+    await applySkinWithUndo(skinId, skinMode, btn.dataset.skinAction === 'apply-atmo');
+  });
+
+  // Custom 6-color editor
+  $('btn-apply-custom-colors').addEventListener('click', async () => {
+    const res = await callTool<{ message?: string }>('set_options', {
+      mode: selectedMode,
+      syntaxPreset: ($('syntax-preset-select') as HTMLSelectElement).value,
+      adaptivePalette: false,
+      customColors: {
+        background: ($('cc-bg') as HTMLInputElement).value,
+        foreground: ($('cc-fg') as HTMLInputElement).value,
+        primary: ($('cc-primary') as HTMLInputElement).value,
+        link: ($('cc-link') as HTMLInputElement).value,
+        codeForeground: ($('cc-code') as HTMLInputElement).value,
+        homeGlow: ($('cc-glow') as HTMLInputElement).value,
+      },
+    });
+    if (res) {
+      companion?.react('theme');
+      showToast(res.message ?? 'Custom colors applied.');
+      await fetchStudioData(false);
+    }
+  });
+
+  $('btn-reset-custom-colors').addEventListener('click', async () => {
+    const res = await callTool<{ message?: string }>('apply_theme', {
+      mode: selectedMode,
+      resetCustomColors: true,
+      syntaxPreset: 'theme',
+    });
+    if (res) {
+      showToast(res.message ?? 'Custom colors reset.');
+      await fetchStudioData(false);
+    }
+  });
+
+  // Curated standalone pack installer
+  $('btn-install-pack').addEventListener('click', async () => {
+    const res = await callTool<{ message?: string }>('ui_install_pack', { install: true });
+    if (res) {
+      companion?.react('theme');
+      showToast(res.message ?? 'Curated pack installed.', 6000);
+      await fetchStudioData(false);
+    }
+  });
+
+  $('btn-remove-pack').addEventListener('click', async () => {
+    const res = await callTool<{ message?: string }>('ui_install_pack', { install: false });
+    if (res) {
+      showToast(res.message ?? 'Curated pack removed.');
+      await fetchStudioData(false);
+    }
+  });
+
+  // Export / Import Theme JSON
+  $('btn-export-theme').addEventListener('click', async () => {
+    const res = await callTool<{ jsonText?: string }>('ui_export_theme', { mode: selectedMode });
+    if (res?.jsonText) {
+      ($('theme-json-box') as HTMLTextAreaElement).value = res.jsonText;
+      showToast(uiLang === 'en' ? 'Exported active theme JSON.' : '已导出当前主题 JSON，可复制分享。');
+    }
+  });
+
+  $('btn-import-theme').addEventListener('click', async () => {
+    const text = ($('theme-json-box') as HTMLTextAreaElement).value.trim();
+    if (!text) return;
+    const res = await callTool<{ message?: string }>('ui_import_theme', {
+      jsonText: text,
+      mode: selectedMode,
+    });
+    if (res) {
+      companion?.react('theme');
+      showToast(res.message ?? 'Imported theme.');
+      await fetchStudioData(false);
+    }
   });
 
   // Search, filters, sort, tags, playlist filter
@@ -1152,13 +1271,13 @@ function bindEvents(): void {
 
   // Topbar actions
   $('btn-rescan').addEventListener('click', async () => {
-    showToast(uiLang === 'zh' ? '正在重新扫描 Steam 与本地壁纸库…' : 'Rescanning Steam & local folders…');
+    showToast(uiLang === 'en' ? 'Rescanning Steam & local folders…' : '正在重新扫描 Steam 与本地壁纸库…');
     await fetchStudioData(true);
-    showToast(uiLang === 'zh' ? '壁纸库刷新完成。' : 'Wallpaper library refreshed.');
+    showToast(uiLang === 'en' ? 'Wallpaper library refreshed.' : '壁纸库刷新完成。');
   });
 
   $('btn-next').addEventListener('click', async () => {
-    showToast(uiLang === 'zh' ? '正在切换下一张壁纸…' : 'Switching to next wallpaper…', 15000);
+    showToast(uiLang === 'en' ? 'Switching to next wallpaper…' : '正在切换下一张壁纸…', 15000);
     const res = await callTool<{ message?: string }>('next_wallpaper', {
       mode: selectedMode,
       surface: selectedSurface,
@@ -1166,13 +1285,14 @@ function bindEvents(): void {
       playlistId: playlistFilter === 'all' ? 'favorites' : playlistFilter,
     });
     if (res) {
+      companion?.react('wallpaper');
       showToast(res.message ?? 'Switched.');
       await fetchStudioData(false);
     }
   });
 
   $('btn-random').addEventListener('click', async () => {
-    showToast(uiLang === 'zh' ? '正在随机挑选壁纸…' : 'Picking a random wallpaper…', 15000);
+    showToast(uiLang === 'en' ? 'Picking a random wallpaper…' : '正在随机挑选壁纸…', 15000);
     const res = await callTool<{ message?: string }>('next_wallpaper', {
       mode: selectedMode,
       surface: selectedSurface,
@@ -1180,23 +1300,34 @@ function bindEvents(): void {
       playlistId: playlistFilter === 'all' ? 'favorites' : playlistFilter,
     });
     if (res) {
+      companion?.react('wallpaper');
       showToast(res.message ?? 'Shuffled.');
       await fetchStudioData(false);
     }
   });
 
   $('btn-clear').addEventListener('click', async () => {
+    const prevId = currentData?.state[selectedMode].home.wallpaperId ?? null;
     const res = await callTool<{ message?: string }>('clear_wallpaper', {
       mode: selectedMode,
       surface: selectedSurface,
     });
     if (res) {
-      showToast(res.message ?? 'Cleared.');
+      showToast(
+        res.message ?? 'Cleared.',
+        6000,
+        prevId
+          ? async () => {
+              await callTool('apply_wallpaper', { wallpaperId: prevId, surface: selectedSurface, mode: selectedMode });
+              await fetchStudioData(false);
+            }
+          : undefined,
+      );
       await fetchStudioData(false);
     }
   });
 
-  // Range value live bindings
+  // Range bindings
   const bindRange = (inputId: string, labelId: string, suffix: string) => {
     $(inputId).addEventListener('input', (e) => {
       $(labelId).textContent = `${(e.target as HTMLInputElement).value}${suffix}`;
@@ -1204,10 +1335,14 @@ function bindEvents(): void {
   };
   bindRange('glass-opacity', 'glass-opacity-val', '%');
   bindRange('overlay-opacity', 'overlay-opacity-val', '%');
+  bindRange('home-fx', 'home-fx-val', '%');
+  bindRange('home-fy', 'home-fy-val', '%');
   bindRange('home-opacity', 'home-opacity-val', '%');
   bindRange('home-blur', 'home-blur-val', '');
   bindRange('home-bright', 'home-bright-val', '%');
   bindRange('home-sat', 'home-sat-val', '%');
+  bindRange('chat-fx', 'chat-fx-val', '%');
+  bindRange('chat-fy', 'chat-fy-val', '%');
   bindRange('chat-opacity', 'chat-opacity-val', '%');
   bindRange('chat-blur', 'chat-blur-val', '');
   bindRange('chat-bright', 'chat-bright-val', '%');
@@ -1228,7 +1363,10 @@ function bindEvents(): void {
       muted: false,
       volume: Number(($('audio-vol-mini') as HTMLInputElement).value),
     });
-    if (res?.message) showToast(res.message);
+    if (res?.message) {
+      if (!currentlyActive) companion?.react('audio');
+      showToast(res.message);
+    }
     await fetchStudioData(false);
   });
 
@@ -1251,11 +1389,15 @@ function bindEvents(): void {
       customAudioPath: ($('custom-audio-input') as HTMLInputElement).value,
       preferCustomAudio: ($('prefer-custom-audio') as HTMLInputElement).checked,
     });
-    if (res?.message) showToast(res.message);
+    if (res?.message) {
+      companion?.react('audio');
+      showToast(res.message);
+    }
     await fetchStudioData(false);
   });
 
   $('btn-chat-readable').addEventListener('click', () => {
+    ($('chat-fit') as HTMLSelectElement).value = 'contain-blur';
     ($('chat-opacity') as HTMLInputElement).value = '26';
     $('chat-opacity-val').textContent = '26%';
     ($('chat-blur') as HTMLInputElement).value = '6';
@@ -1263,7 +1405,7 @@ function bindEvents(): void {
     ($('chat-bright') as HTMLInputElement).value = '-15';
     $('chat-bright-val').textContent = '-15%';
     ($('chat-vignette') as HTMLInputElement).checked = true;
-    showToast(uiLang === 'zh' ? '已填入护眼毛玻璃参数，点击下方保存生效。' : 'Loaded readable glass preset. Click Save below.');
+    showToast(uiLang === 'en' ? 'Loaded readable glass preset. Click Save below.' : '已填入护眼毛玻璃参数，点击下方保存生效。');
   });
 
   $('btn-reset-accent').addEventListener('click', async () => {
@@ -1273,23 +1415,26 @@ function bindEvents(): void {
       accentHex: '',
     });
     if (res) {
-      showToast(uiLang === 'zh' ? '已恢复自适应壁纸配色。' : 'Reverted to adaptive palette.');
+      showToast(uiLang === 'en' ? 'Reverted to adaptive palette.' : '已恢复自适应壁纸配色。');
       await fetchStudioData(false);
     }
   });
 
   $('btn-save-appearance').addEventListener('click', async () => {
-    showToast(uiLang === 'zh' ? '正在保存配置并重新烘焙滤镜…' : 'Saving settings & re-baking filters…', 20000);
+    showToast(uiLang === 'en' ? 'Saving settings & re-baking filters…' : '正在保存配置并重新烘焙滤镜…', 20000);
     const adaptive = ($('adaptive-toggle') as HTMLInputElement).checked;
     const accentHex = adaptive ? '' : ($('accent-color') as HTMLInputElement).value;
     const res = await callTool<{ message?: string }>('set_options', {
       mode: selectedMode,
-      themeStyle: ($('theme-style-select') as HTMLSelectElement).value,
       glassOpacity: Number(($('glass-opacity') as HTMLInputElement).value) / 100,
       homeOpacity: Number(($('home-opacity') as HTMLInputElement).value) / 100,
       chatOpacity: Number(($('chat-opacity') as HTMLInputElement).value) / 100,
       homeFitMode: ($('home-fit') as HTMLSelectElement).value,
       chatFitMode: ($('chat-fit') as HTMLSelectElement).value,
+      homeFocalX: Number(($('home-fx') as HTMLInputElement).value),
+      homeFocalY: Number(($('home-fy') as HTMLInputElement).value),
+      chatFocalX: Number(($('chat-fx') as HTMLInputElement).value),
+      chatFocalY: Number(($('chat-fy') as HTMLInputElement).value),
       homeBlur: Number(($('home-blur') as HTMLInputElement).value),
       chatBlur: Number(($('chat-blur') as HTMLInputElement).value),
       homeBrightness: Number(($('home-bright') as HTMLInputElement).value) / 100,
@@ -1312,6 +1457,7 @@ function bindEvents(): void {
       videoStartSec: Number(($('video-start') as HTMLInputElement).value),
     });
     if (res) {
+      companion?.react('theme');
       showToast(res.message ?? 'Saved & hot-reloaded.');
       await fetchStudioData(false);
     }
@@ -1372,7 +1518,7 @@ function bindEvents(): void {
     if (delBtn) {
       await callTool('ui_playlist_op', { action: 'delete', playlistId: delBtn.dataset.delPl! });
       if (playlistFilter === delBtn.dataset.delPl) playlistFilter = 'all';
-      showToast(uiLang === 'zh' ? '播放列表已删除。' : 'Playlist deleted.');
+      showToast(uiLang === 'en' ? 'Playlist deleted.' : '播放列表已删除。');
       await fetchStudioData(false);
     }
   });
@@ -1383,7 +1529,7 @@ function bindEvents(): void {
     const filePath = input.value.trim();
     if (!filePath) return;
     const applyNow = ($('import-apply-toggle') as HTMLInputElement).checked;
-    showToast(uiLang === 'zh' ? '正在导入文件…' : 'Importing file…', 15000);
+    showToast(uiLang === 'en' ? 'Importing file…' : '正在导入文件…', 15000);
     const res = await callTool<{ message?: string }>('ui_import_file', {
       filePath,
       applyImmediately: applyNow,
@@ -1444,7 +1590,7 @@ function bindEvents(): void {
     const btn = (e.target as HTMLElement).closest('button[data-remove-folder]') as HTMLElement | null;
     if (!btn) return;
     await callTool('ui_rm_folder', { folderPath: btn.dataset.removeFolder! });
-    showToast(uiLang === 'zh' ? '已移除文件夹。' : 'Folder removed.');
+    showToast(uiLang === 'en' ? 'Folder removed.' : '已移除文件夹。');
     await fetchStudioData(true);
   });
 
@@ -1467,16 +1613,13 @@ function bindEvents(): void {
     const btn = (e.target as HTMLElement).closest('button[data-delete-preset]') as HTMLElement | null;
     if (!btn) return;
     await callTool('ui_del_preset', { presetId: btn.dataset.deletePreset! });
-    showToast(uiLang === 'zh' ? '预设已删除。' : 'Preset deleted.');
+    showToast(uiLang === 'en' ? 'Preset deleted.' : '预设已删除。');
     await fetchStudioData(false);
   });
 
   // Lightbox events
   $('lb-close').addEventListener('click', closeLightbox);
   $('lightbox-backdrop').addEventListener('click', closeLightbox);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeLightbox();
-  });
 
   $('lb-apply-both').addEventListener('click', async () => {
     if (!currentPreview) return;
@@ -1528,7 +1671,6 @@ function bindEvents(): void {
     await openLightbox(currentPreview.id);
   });
 
-  // Live rotation countdown tick
   window.setInterval(renderCountdown, 1000);
 }
 
@@ -1558,6 +1700,7 @@ app.onhostcontextchanged = (ctx) => {
 
 async function init(): Promise<void> {
   bindEvents();
+  companion = initStarlightCompanion($('companion-mount'), uiLang);
   await app.connect();
   const ctx = app.getHostContext();
   if (ctx?.locale) hostLocale = ctx.locale;
